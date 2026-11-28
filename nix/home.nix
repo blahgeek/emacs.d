@@ -13,7 +13,7 @@ let
   # To update WebBridge: choose a release from latest/version.json, set this
   # version, copy the two binary hashes from that manifest, and recompute the
   # skill fetchzip hash below with `nix-prefetch-url --unpack <skill-url>`.
-  kimiWebbridgeVersion = "v2.0.34";
+  kimiWebbridgeVersion = "v2.0.39";
 
   myPkgs = {
 
@@ -35,6 +35,8 @@ let
         patches = lib.filter (patch: !(lib.elem (patch.name or "") [
           "CVE-2026-108976.patch"
           "CVE-2024-53920.patch"
+          "fix-arbitrary-code-execution-in-dot-dir-locals-dot-el-handling.patch"
+          "fix-regression-after--fix-arbitrary-code-execution-in-dot-dir-locals-dot-el-handling.patch"
         ])) old.patches;
         dontStrip = true;
         CFLAGS = (old.CFLAGS or "") + " -g3";
@@ -50,9 +52,9 @@ let
     jujutsu = origPkgs.jujutsu.overrideAttrs (old: {
       patches = (old.patches or []) ++ [
         (pkgs.fetchpatch {
-          # LFS snapshot filter support, ported to jujutsu 0.46.0.
-          url = "https://github.com/blahgeek/jujutsu/commit/ae4173f4b3fc7a08feffbcbbcc37149c49f34bb3.patch";
-          hash = "sha256-oPMSNeZO6y8MDAgyP6TG4Uczh/To3acMKpVA5BmTsWU=";
+          # LFS snapshot filter support, ported to jujutsu 0.47.1.
+          url = "https://github.com/blahgeek/jujutsu/commit/bc245abcf72d1aded57be28129e0fad55972a381.patch";
+          hash = "sha256-KkikwK1CM1HNXssapv4fGJ5rJTHrrSKrH0zyfb6sx28=";
         })
       ];
     });
@@ -63,10 +65,10 @@ let
           throw "kimi-webbridge is only packaged for Linux"
         else if pkgs.stdenv.hostPlatform.isAarch64 then {
           arch = "arm64";
-          hash = "sha256-cl/xFY9Ugb4qAdnwRiquGw/xfDq44xvsoOiIwLHwivQ=";
+          hash = "sha256-gFy0Qz1pA5JMZ54luUVKSc8dOV8K9n4lbB5LzgT8ZdY=";
         } else if pkgs.stdenv.hostPlatform.isx86_64 then {
           arch = "amd64";
-          hash = "sha256-PbKrUmRk253z8+YAmEULfw99vtmbZrP8WoWZ+hGqEas=";
+          hash = "sha256-IAF/6PqvlQzO6EnsTvw51lWEjgifcEjVzOjGHKWT6yU=";
         } else
           throw "kimi-webbridge is only packaged for Linux aarch64 and x86_64";
     in pkgs.stdenvNoCC.mkDerivation {
@@ -85,7 +87,7 @@ let
     kimi-webbridge-skill = let
       src = pkgs.fetchzip {
         url = "https://cdn.kimi.com/webbridge/${kimiWebbridgeVersion}/skills/kimi-webbridge.tar.gz";
-        hash = "sha256-2Ju8Kx8xq2QK77DWAcE7+l4FzDIVwYI/guNiUvUWVBc=";
+        hash = "sha256-LrRyUE3Scrxmx14RZPnNlrCKlsBdmYNbWlB5xEPPGec=";
         stripRoot = true;
       };
     in pkgs.runCommand "kimi-webbridge-skill" {} ''
@@ -444,6 +446,7 @@ in
 
     pkgs.aliyun-cli
     pkgs.ansible
+    pkgs.antigravity-cli
     pkgs.ast-grep
     pkgs.autojump
     pkgs.bash
