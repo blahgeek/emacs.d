@@ -267,6 +267,7 @@ in
         PI_CODING_AGENT_DIR = piAgent;
         PI_REQUIRED_APIKEYS = ''
               KIMI_API_KEY:code.kimi.com
+              DEEPSEEK_API_KEY:api.deepseek.com
               EXA_API_KEY:api.exa.ai
               GH_TOKEN:api.github.com:blahgeek^agent-ro
             '';
