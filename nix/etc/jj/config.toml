@@ -67,6 +67,7 @@ fetch = "*"  # fetch from all remotes by default
 
 [revsets]
 bookmark-advance-to = "@-"
+log = "builtin_log() | tags() | ancestors(@, 5)"
 
 [aliases]
 # show first screen and exit
