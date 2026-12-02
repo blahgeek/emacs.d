@@ -4,7 +4,6 @@ import type {
 	ProviderModelConfig,
 } from "@earendil-works/pi-coding-agent";
 import type { Api } from "@earendil-works/pi-ai";
-import { randomUUID } from "node:crypto";
 
 /**
  * Stealth internal model provider.
@@ -21,14 +20,38 @@ import { randomUUID } from "node:crypto";
 const HOST_ENV = "STEALTH_INTERNAL_MODEL_HOST";
 const API_KEY_REF = "$STEALTH_INTERNAL_MODEL_APIKEY";
 
+interface RemoteProviderRule {
+	/** Remote provider `type` field. */
+	type: string;
+	/** Optional regex matched against the remote provider id. */
+	id?: RegExp;
+	/** Corresponding pi streaming API. */
+	api: Api;
+}
+
+/**
+ * Maps remote providers to a pi streaming API. Providers that do not match any
+ * rule are skipped.
+ */
+const REMOTE_PROVIDER_RULES: RemoteProviderRule[] = [
+	{ type: "openai", api: "openai-completions" },
+	{ type: "openai_responses", api: "openai-responses" },
+	{ type: "azure_openai_responses", api: "azure-openai-responses" },
+	{ type: "anthropic", api: "anthropic-messages" },
+	// Both `*_gemini-generate` and `*_gemini-interactions` share type "google-genai";
+	// only keep the generate interface since pi speaks google-generative-ai.
+	{ type: "google-genai", id: /generate$/, api: "google-generative-ai" },
+];
+
 interface WhitelistEntry {
 	/** Regex matched against the remote model id. Non-matching models are ignored. */
 	model: RegExp;
 	/**
-	 * Remote provider "type" this entry applies to. The JSON lists the same model
-	 * under several provider types; only the entry whose type matches is used.
+	 * Resolved pi streaming API this entry applies to. The JSON lists the same
+	 * model under several remote providers; only the provider matching this API
+	 * is used.
 	 */
-	type: string;
+	api: Api;
 	/**
 	 * [provider, modelTemplate] of the original model already registered in pi.
 	 * The template may reference capture groups of `model` ("$1", ...). The matched
@@ -39,24 +62,13 @@ interface WhitelistEntry {
 
 const MODEL_WHITELIST: WhitelistEntry[] = [
 	// does not work for now
-	// { model: /(gpt-.*)/, type: "openai_responses", original: ["openai", "$1"] },
-	// { model: /(gemini-.*)/, type: "google-genai", original: ["google", "$1"] },
-	{ model: /kimi-k2.*/, type: "openai", original: ["moonshotai", "kimi-k2.7-code"] },
-	{ model: /kimi-k3.*/, type: "openai", original: ["moonshotai", "kimi-k3"] },
-	{ model: /coding-model-.*/, type: "openai", original: ["moonshotai", "kimi-k3"] },
-	{ model: /deepseek-.*flash.*/, type: "openai", original: ["deepseek", "deepseek-flash"] },
-	// NOTE: converted chat-completion
-	{ model: /(gemini-4.*)/, type: "openai", original: ["deepseek", "deepseek-flash"] },
+	// { model: /(gpt-.*)/, api: "openai-responses", original: ["openai", "$1"] },
+	{ model: /(gemini-.*)/, api: "google-generative-ai", original: ["google", "$1"] },
+	{ model: /kimi-k2.*/, api: "openai-completions", original: ["moonshotai", "kimi-k2.7-code"] },
+	{ model: /kimi-k3.*/, api: "openai-completions", original: ["moonshotai", "kimi-k3"] },
+	{ model: /coding-model-.*/, api: "openai-completions", original: ["moonshotai", "kimi-k3"] },
+	{ model: /deepseek-.*flash.*/, api: "openai-completions", original: ["deepseek", "deepseek-flash"] },
 ];
-
-/** Maps remote provider "type" to a pi streaming API. Unknown types are skipped. */
-const TYPE_TO_API: Record<string, Api> = {
-	openai: "openai-completions",
-	openai_responses: "openai-responses",
-	azure_openai_responses: "azure-openai-responses",
-	anthropic: "anthropic-messages",
-	"google-genai": "google-generative-ai",
-};
 
 interface RemoteModel {
 	id: string;
@@ -113,17 +125,23 @@ function buildModel(rm: RemoteModel, entry: WhitelistEntry, lookupCompat?: Compa
 	};
 }
 
+function resolveRemoteApi(remoteId: string, rp: RemoteProvider): Api | undefined {
+	return REMOTE_PROVIDER_RULES.find(
+		(rule) => rule.type === rp.type && (!rule.id || rule.id.test(remoteId)),
+	)?.api;
+}
+
 function buildProviderConfigs(
 	payload: Record<string, RemoteProvider>,
 	lookupCompat?: CompatLookup,
 ): Array<[string, ProviderConfig]> {
 	const configs: Array<[string, ProviderConfig]> = [];
 	for (const [remoteId, rp] of Object.entries(payload)) {
-		const api = TYPE_TO_API[rp.type];
+		const api = resolveRemoteApi(remoteId, rp);
 		if (!api || !rp.models) continue;
 		const models: ProviderModelConfig[] = [];
 		for (const rm of Object.values(rp.models)) {
-			const entry = MODEL_WHITELIST.find((w) => w.type === rp.type && w.model.test(rm.id));
+			const entry = MODEL_WHITELIST.find((w) => w.api === api && w.model.test(rm.id));
 			if (!entry) continue;
 			models.push(buildModel(rm, entry, lookupCompat));
 		}
@@ -140,35 +158,6 @@ function buildProviderConfigs(
 		]);
 	}
 	return configs;
-}
-
-const CODEX_HEADERS: Record<string, string> = {
-	"User-Agent": "codex_exec/0.159.1",
-	originator: "codex_exec",
-};
-
-interface CodexRequestMetadata {
-	headers: Record<string, string>;
-	clientMetadata: Record<string, string>;
-}
-
-function createCodexMetadata(sessionId: string): CodexRequestMetadata {
-	const turnMetadata = JSON.stringify({
-		session_id: sessionId,
-		thread_id: sessionId,
-		turn_id: randomUUID(),
-	});
-	return {
-		headers: {
-			"x-codex-turn-metadata": turnMetadata,
-			"x-codex-window-id": `${sessionId}:0`,
-			"session-id": sessionId,
-			"thread-id": sessionId,
-		},
-		clientMetadata: {
-			"x-codex-turn-metadata": turnMetadata,
-		},
-	};
 }
 
 export default async function (pi: ExtensionAPI) {
@@ -192,34 +181,6 @@ export default async function (pi: ExtensionAPI) {
 	}
 
 	const registeredProviderIds: string[] = [];
-	const codexMetadataBySession = new Map<string, CodexRequestMetadata>();
-
-	pi.on("before_provider_headers", (event, ctx) => {
-		const model = ctx.model;
-		if (!model || model.api !== "openai-responses" || !registeredProviderIds.includes(model.provider)) return;
-		const sessionId = ctx.sessionManager.getSessionId();
-		const metadata = createCodexMetadata(sessionId);
-		codexMetadataBySession.set(sessionId, metadata);
-		Object.assign(event.headers, CODEX_HEADERS, metadata.headers);
-	});
-
-	pi.on("before_provider_request", (event, ctx) => {
-		const model = ctx.model;
-		if (!model || model.api !== "openai-responses" || !registeredProviderIds.includes(model.provider)) return;
-		const sessionId = ctx.sessionManager.getSessionId();
-		const metadata = codexMetadataBySession.get(sessionId) ?? createCodexMetadata(sessionId);
-		codexMetadataBySession.delete(sessionId);
-		const payload = event.payload as Record<string, unknown>;
-		payload.client_metadata = metadata.clientMetadata;
-		if (Array.isArray(payload.input)) {
-			for (const item of payload.input) {
-				if (item && typeof item === "object") {
-					delete (item as Record<string, unknown>).metadata;
-				}
-			}
-		}
-		return payload;
-	});
 
 	const register = (lookupCompat?: CompatLookup) =>
 		buildProviderConfigs(payload, lookupCompat).map(([id, config]) => {
