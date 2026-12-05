@@ -48,6 +48,10 @@ python-mode
 ;; (t4l_header "# -*- coding: utf-8 -*-" n n
 ;;             (my/snippet-copyright-as-comment))
 
+go-mode
+
+(t4l_header "package " p ";" n n)
+
 perl-mode
 
 (t4l_header "#!/usr/bin/env perl" n n
