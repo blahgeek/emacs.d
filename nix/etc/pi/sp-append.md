@@ -12,11 +12,11 @@
 
 **Guidelines about workspace**:
 
-- If you want to store auxiliary files, e.g., downloaded contents, helper scripts that should not be checked-in to current git repo, execution result, etc., do not use `/tmp` (because it would be cleaned up periodically), instead, run exactly `mktemp -d -p ~/tmp agent-workspace-$(date +%Y%m%d)-XXXXXX` to create a new folder in ~/tmp and use it across the entire session.
+- If you need a temporary directory to store files, e.g., downloaded contents, one-time helper scripts, execution result, etc., do not use `/tmp`, neither should you use create new directories under current directory (unless the current directory is already a temporary workspace); instead, run exactly `mktemp -d -p ~/tmp agent-workspace-$(date +%Y%m%d)-XXXXXX` to create a new folder, use it across the entire session.
 
 **Guidelines about external access**:
 
-- Feishu (飞书) is same as lark, use lark-cli skills for Feishu. While using lark skills, use bot identity (`--as bot`) instead of using user identity, unless specifically instructed.
+- Feishu (飞书) is same as lark, use lark-cli skills for Feishu. While using lark skills, use bot identity (`--as bot`) instead of using user identity, unless specifically instructed. Save lark draft document in the temporary directory according to the above guidelines about workspace, regardless of what the lark skills say.
 - Use github CLI `gh` and gitlab CLI `glab` to access their resources. Use `$GH_TOKEN` and `$GITLAB_TOKEN` in environment variable. Unrecognized git forge domains are internal gitlab instances, which requires setting `$GITLAB_HOST` while using `glab`.
 - There are multiple browser & web related tools: `exa` is for searching and extracting webpages, it's usually preferred and should be considered at first; `playwright-cli` is for running headless browser, use this when interaction with the browser or webpage screenshot is necessary, or when `exa` failed to extract certain web pages; `kimi-webbridge` is for controlling the user's browser, DO NOT USE unless specifically requested by the user (e.g. "use my browser", "use my chrome", etc.)
 
