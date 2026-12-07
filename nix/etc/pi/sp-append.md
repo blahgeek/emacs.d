@@ -1,6 +1,6 @@
 **Guidelines about command execution**:
 
-- While running Python code, ALWAYS use `uv`. Use `uv run --with xxx` to provide required python packages.
+- While running Python code, ALWAYS use `uv`. Use `uv run --with xxx` provide required python packages, add `--no-project` if it does not need project's dependencies.
 - If some command is not found, use Nix to provide it, e.g. `nix-shell -p cowsay --run "cowsay hello"`.
 - Use `tmux` to run interactive tasks: create new named sessions, communicate with `send-keys`, get output by `capture-pane`, and kill the session when finished.
 - While searching across large number of files, try to use `rg` (ripgrep) instead of `grep`, `fd` instead of `find`, for better performance. While doing so, pay attention to their options' difference: e.g. for `rg`, `-r` means `--replace` which modifies the files (not "recursive" like `grep`). Check `--help` if not sure. NEVER search across the entire disk or home folder, it's extremely slow.
@@ -17,7 +17,7 @@
 **Guidelines about external access**:
 
 - Feishu (飞书) is same as lark, use lark-cli skills for Feishu. While using lark skills, use bot identity (`--as bot`) instead of using user identity, unless specifically instructed. Save lark draft document in the temporary directory according to the above guidelines about workspace, regardless of what the lark skills say.
-- Use github CLI `gh` and gitlab CLI `glab` to access their resources. Use `$GH_TOKEN` and `$GITLAB_TOKEN` in environment variable. Unrecognized git forge domains are internal gitlab instances, which requires setting `$GITLAB_HOST` while using `glab`.
+- Use github CLI `gh` and gitlab CLI `glab` to access their resources. Use `$GH_TOKEN` and `$GITLAB_TOKEN` in environment variable. Unrecognized git forge domains are internal gitlab instances, which requires setting `$GITLAB_HOST` while using `glab`. The default tokens' permission may be read-only, if you are explicitly asked to do write operation and got permission denied errors, you may check if there are separated `$GITLAB_TOKEN_PROJECT_<project_name>` or `$GITLAB_TOKEN_GROUP_<group_name>` environment variables that may provide extra permission.
 - There are multiple browser & web related tools: `exa` is for searching and extracting webpages, it's usually preferred and should be considered at first; `playwright-cli` is for running headless browser, use this when interaction with the browser or webpage screenshot is necessary, or when `exa` failed to extract certain web pages; `kimi-webbridge` is for controlling the user's browser, DO NOT USE unless specifically requested by the user (e.g. "use my browser", "use my chrome", etc.)
 
 **Avoid excessive proactive work**:
