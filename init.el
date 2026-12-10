@@ -2587,32 +2587,6 @@ When DEFERRED is not nil, wrap FN with `my/wrap-deferred'."
     (let ((func (if deferred (my/wrap-deferred fn) fn)))
       (setf (alist-get name my/safe-cmds nil nil #'equal) func)))
 
-  (defun my/exec-process-piped (cwd &rest cmd)
-    "Run command CMD in background and send result to pipe.
-Return a directory path with stdout and stderr pipe files."
-    (unless (yes-or-no-p (format "Execute process [%s]?" (mapconcat #'shell-quote-argument cmd " ")))
-      (user-error "User rejected executing process"))
-    (let* ((default-directory cwd)
-           (tmpdir (make-temp-file "/tmp/emacs-exec-process-piped-" 'dir))
-           (stderr (expand-file-name "stderr" tmpdir))
-           (stdout (expand-file-name "stdout" tmpdir)))
-      (call-process "mkfifo" nil nil nil stderr)
-      (call-process "mkfifo" nil nil nil stdout)
-      ;; BUFFER 0 means discard and don't wait
-      (call-process-shell-command
-       (format "%s >%s 2>%s; echo $? >%s"
-               (mapconcat #'shell-quote-argument cmd " ")
-               stdout stderr (expand-file-name "exit-code" tmpdir))
-       nil 0 nil)
-      tmpdir))
-
-  (defun my/exec-process-sudo (cwd &rest cmd)
-    "Run command CMD in CWD using sudo and return result as string."
-    (unless (yes-or-no-p (format "Execute process AS ROOT [%s]?" (mapconcat #'shell-quote-argument cmd " ")))
-      (user-error "User rejected executing process"))
-    (let* ((default-directory (concat "/sudo::" cwd)))
-      (shell-command-to-string (mapconcat #'shell-quote-argument cmd " "))))
-
   ;; NOTE: this list of functions are also used by safe-server below
   ;; the result of the function is returned by safe-server
   (my/add-safe-cmds "man" 'man 'defer)
@@ -2623,8 +2597,6 @@ Return a directory path with stdout and stderr pipe files."
   (my/add-safe-cmds "set-cwd" 'my/term-set-cwd 'defer)
   ;; buffer-live-p: no defer, return result
   (my/add-safe-cmds "buffer-live-p" (lambda (b) (buffer-live-p (get-buffer b))))
-  (my/add-safe-cmds "exec-process-piped" 'my/exec-process-piped)
-  (my/add-safe-cmds "exec-process-sudo" 'my/exec-process-sudo)
   (when (fboundp 'my/term-send-notification)
     (my/add-safe-cmds "send-notification" 'my/term-send-notification 'defer))
 
