@@ -377,7 +377,9 @@ Switch current window to previous buffer (if any)."
   (use-package vimish-fold
     :nixpkg vimish-fold
     :custom
-    (vimish-fold-find-marks-on-open nil))
+    (vimish-fold-find-marks-on-open nil)
+    ;; fixed header width. do not hook `window-size-change-functions' for performance
+    (vimish-fold-header-width 80))
 
   ;; evil-vimish-fold would automatically call vimish-fold-mode
   (use-package evil-vimish-fold
@@ -1800,34 +1802,39 @@ Only support block and bar (vbar)"
           ;; does not include global perspective
           ;; because getting buffers from global perspective is slow and messes the recent buffer list
           (persp-is-current-buffer buf)))
+
     ;; consult buffers
-    (setq my/consult--source-term-buffer
-          `(
-            :name "Term"
-            :narrow ?t
-            :category buffer
-            :face consult-buffer
-            :state ,#'consult--buffer-state
-            :annotate ,(lambda (cand)
-                         (let ((buf (get-buffer cand)))
-                           (concat
-                            (truncate-string-to-width
-                             (or (and (buffer-local-boundp 'ghostel-title buf)
-                                      (buffer-local-value 'ghostel-title buf))
-                                 "")
-                             (floor (* 0.2 (window-body-width))) 0 ?\s)
-                            "  "
-                            (abbreviate-file-name (buffer-local-value 'default-directory buf)))))
-            :items ,(lambda () (consult--buffer-query
-                                :sort 'visibility
-                                :as #'buffer-name
-                                :predicate 'my/consult-persp-predicate
-                                :mode '(vterm-mode ghostel-mode)))))
+    (defun my/consult-make-ghostel-buffer-source (name narrow &optional include-regex exclude-regex)
+      `(
+        :name ,name
+        :narrow ,narrow
+        :category buffer
+        :face consult-buffer
+        :state ,#'consult--buffer-state
+        :annotate
+        ,(lambda (cand)
+           (let ((buf (get-buffer cand)))
+             (or (and (buffer-local-boundp 'ghostel-title buf)
+                      (buffer-local-value 'ghostel-title buf))
+                 "")))
+        :items ,(lambda () (consult--buffer-query
+                            :sort 'visibility
+                            :as #'consult--buffer-pair
+                            :predicate 'my/consult-persp-predicate
+                            :mode 'ghostel-mode
+                            :include include-regex
+                            :exclude exclude-regex))))
+
+    (setq my/consult--ghostel-sources-list
+          (list (my/consult-make-ghostel-buffer-source "Shell" ?s (list (rx bos "*ghostel:")))
+                (my/consult-make-ghostel-buffer-source "Pi" ?p (list (rx bos "*ghostel-pi:")))
+                (my/consult-make-ghostel-buffer-source "Unknown" ?u nil (list (rx bos (or "*ghostel:" "*ghostel-pi:"))))))
 
     (defun my/consult-buffer-annotate (cand)
       (let ((buf (get-buffer cand)))
         (when (buffer-file-name buf)
           (abbreviate-file-name (buffer-local-value 'default-directory buf)))))
+
     ;; similar to consult--source-buffer, excluding terminal, limit to current perspective
     (setq my/consult--source-buffer
           `(
@@ -1841,7 +1848,7 @@ Only support block and bar (vbar)"
             :annotate ,#'my/consult-buffer-annotate
             :items ,(lambda () (consult--buffer-query
                                 :sort 'visibility
-                                :as #'buffer-name
+                                :as #'consult--buffer-pair
                                 :predicate 'my/consult-persp-predicate
                                 :exclude (cons (rx bos (or "*vterm" "*ghostel")) consult-buffer-filter)))))
     ;; similar to above, but for all perspectives (used to add buffer to current persp)
@@ -1857,7 +1864,7 @@ Only support block and bar (vbar)"
             :action ,#'consult--buffer-action
             :items ,(lambda () (consult--buffer-query
                                 :sort 'visibility
-                                :as #'buffer-name
+                                :as #'consult--buffer-pair
                                 :exclude (cons (rx bos (or "*vterm" "*ghostel")) consult-buffer-filter)))))
 
     (defun my/consult-buffer ()
@@ -1875,12 +1882,7 @@ Only support block and bar (vbar)"
         (consult-buffer)))
     (defun my/consult-buffer-term-only ()
       (interactive)
-      (let ((consult-buffer-sources '(my/consult--source-term-buffer))
-            (consult--buffer-display
-             (lambda (buffer-name &optional norecord)
-               (if-let* ((buf (get-buffer buffer-name)))
-                   (switch-to-buffer buf norecord)
-                 (message "Buffer `%s' does not exists. Maybe term title changed?" buffer-name)))))
+      (let ((consult-buffer-sources my/consult--ghostel-sources-list))
         (consult-buffer)))
 
     ;; from https://github.com/minad/consult/issues/318#issuecomment-882067919
@@ -1905,6 +1907,9 @@ This only works with orderless and for the first component of the search."
     :nixpkg embark
     :custom
     (embark-mixed-indicator-delay 0.5)
+    ;; do not quit the minibuffer after killing the buffer (e.g. in consult-buffer)
+    (embark-quit-after-action '((kill-buffer . nil)
+                                (t . t)))
     :init
     (evil-define-key '(normal motion emacs) 'global
       (kbd "C-.") #'embark-act)
@@ -2159,7 +2164,8 @@ dir is the directory of the buffer (param of my/project-try), when it's changed,
     (setq project-find-functions (list #'my/project-try))
 
     (cl-defmethod project-root ((project (head my/proj)))
-      (cdr project))
+      (when-let* ((d (cdr project)))
+        (file-name-as-directory (expand-file-name d))))
 
     (cl-defmethod project-name ((project (head my/proj)))
       ;; support for pony style project name (.sub-repos)
@@ -2600,39 +2606,6 @@ When DEFERRED is not nil, wrap FN with `my/wrap-deferred'."
   (when (fboundp 'my/term-send-notification)
     (my/add-safe-cmds "send-notification" 'my/term-send-notification 'defer))
 
-  (defalias 'my/term 'my/ghostel)
-
-  (evil-ex-define-cmd "term" #'my/term)
-  (evil-define-key '(normal motion emacs) 'global
-    (kbd "<C-return>") #'my/term)
-
-  (defun my/generate-docker-style-name ()
-    "Generate a random two-word name similar to Docker container names, using simpler words."
-    (let ((adjectives '("big" "blue" "bold" "brave" "busy" "calm" "cool" "dear" "dry" "fair"
-                        "fast" "fine" "firm" "flat" "free" "fresh" "glad" "good" "green" "happy"
-                        "hard" "hot" "kind" "late" "light" "long" "loud" "low" "new" "nice"
-                        "odd" "old" "pink" "proud" "pure" "quick" "red" "rich" "safe" "sharp"
-                        "shy" "small" "soft" "sweet" "tall" "tiny" "warm" "wet" "wild" "wise"
-                        "young"))
-          (nouns '("ant" "apple" "bear" "bee" "bird" "boat" "book" "box" "boy" "cat"
-                   "chair" "clock" "cloud" "cow" "desk" "dog" "door" "duck" "face" "fish"
-                   "flag" "flower" "car" "girl" "hat" "horse" "house" "king" "lake" "lion"
-                   "moon" "mouse" "park" "pen" "road" "rock" "rose" "ship" "sky" "snake"
-                   "star" "sun" "table" "tree" "watch" "whale")))
-      (format "%s-%s"
-              (nth (random (length adjectives)) adjectives)
-              (nth (random (length nouns)) nouns))))
-
-  (defun my/generate-unique-term-name (tag)
-    "Generate a unique terminal buffer name starts with TAG with Docker-style suffix.
-Returns a string like '*term*<fun-girl>' that doesn't clash with existing buffers."
-    (let ((tag (or tag "term"))
-          buffer-name)
-      (while (or (null buffer-name)
-                 (get-buffer buffer-name))
-        (setq buffer-name (format "*%s*<%s>" tag (my/generate-docker-style-name))))
-      buffer-name))
-
   ;; do not trigger terminal window resize if minibuffer is active (e.g. switching buffer),
   ;; to prevent unnecessary terminal resize. especially useful for claude-code ui, which would reset the cursor to the beginning of the buffer after resizing
   ;; > Claude Code uses synchronized output to update the terminal atomically. It wraps output in sync markers (\x1b[?2026h ... \x1b[?2026l) so the terminal renders everything at once without flicker.
@@ -2640,15 +2613,6 @@ Returns a string like '*term*<fun-girl>' that doesn't clash with existing buffer
   (defun my/term-window-adjust-process-window-size-function (proc wins)
     (when (<= (window-height (minibuffer-window)) 1)
       (window-adjust-process-window-size-smallest proc wins)))
-
-  (defun my/shell-environment ()
-    (let* ((emacs-dir (expand-file-name user-emacs-directory)))
-      ;; PAGER: https://github.com/akermu/emacs-libvterm/issues/745
-      `("PAGER"
-        "EDITOR=emacsclient-on-current-server"
-        ,(concat "XONSHRC=" (file-name-concat emacs-dir "xonsh_rc.xsh") ":~/.xonshrc")
-        ,(concat "XONSH_CONFIG_DIR=" emacs-dir)
-        ,(concat "EMACS_DISPLAY_GRAPHIC_P=" (if (display-graphic-p) "1" "")))))
 
   (use-package ghostel
     :nixpkg ghostel
@@ -2667,23 +2631,79 @@ Returns a string like '*term*<fun-girl>' that doesn't clash with existing buffer
     (ghostel-module-auto-install nil)  ;; installed by nix
     (ghostel-kitty-graphics-storage-limit (if (display-graphic-p) (* 320 1024 1024) 0))
     (ghostel-program-status-functions '(ghostel-status-notify))  ;; remove ghostel-status-mode-line
-    :commands (my/ghostel ghostel-exec)
+    (ghostel-buffer-name-function #'my/ghostel-buffer-name-by-dir-and-kind)
+    (ghostel-buffer-identification-format "%b")  ;; remove "(%.30t)" (title). the title most likely just include "fish" or current dir
+    :commands (my/ghostel my/ghostel-start ghostel-exec)
+    :init
+    (evil-ex-define-cmd "term" #'my/ghostel)
+    (evil-define-key '(normal motion emacs) 'global
+      (kbd "<C-return>") #'my/ghostel
+      (kbd "C-a p") (lambda () (interactive) (my/ghostel-start 'pi "pi")))
     :config
+    (defun my/ghostel-buffer-name-by-dir-and-kind (_title &optional kind)
+      "Similar to `ghostel-buffer-name-by-directory' but also consider 'kind in `ghostel-identity'."
+      (concat "*ghostel"
+              (when-let* ((k (or kind (alist-get 'kind ghostel-identity))))
+                (when (not (memq k '(exec shell)))
+                  (format "-%s" k)))
+              ": "
+              (abbreviate-file-name (directory-file-name default-directory))
+              "*"))
+
+    (setq ghostel-environment
+          `(
+            ;; PAGER: https://github.com/akermu/emacs-libvterm/issues/745
+            "PAGER"
+            "EDITOR=emacsclient-on-current-server"
+            ,(concat "EMACS_DISPLAY_GRAPHIC_P=" (if (display-graphic-p) "1" ""))
+            ;; for optional shell integration
+            ,(concat "EMACS_GHOSTEL_PATH=" (ghostel--resource-root))))
+
+    (defun my/ghostel-start (kind program)
+      "Run PROGRAM with ghostel with `ghostel-identity' of KIND.
+
+It's a hybrid of `ghostel' and `ghostel-project':
+- Run the program in current project root, or (if prefixed with double C-u) current directory.
+- Find matching ghostel with same KIND and directory, select it, unless prefix arg is set
+
+aka:
+- Default: select or start new in project root
+- Single C-u: start new in project root
+- Double C-u: start new in current directory
+"
+      (let* ((prefix-num (prefix-numeric-value current-prefix-arg))
+             (target-directory (file-name-as-directory
+                                (expand-file-name
+                                 (cond
+                                  ((file-remote-p default-directory) "~/")
+                                  ((> prefix-num 4) default-directory)
+                                  (t (or (my/current-project-root) default-directory))))))
+             (existing-buf
+              (when (<= prefix-num 1)
+                (seq-find (lambda (b)
+                            (and (buffer-live-p b)
+                                 (persp-is-current-buffer b)
+                                 (with-current-buffer b
+                                   (and (derived-mode-p 'ghostel-mode)
+                                        ;; check `default-directory', not 'project-root in ghostel-identity,
+                                        ;; because its cwd may change
+                                        (string= target-directory (file-name-as-directory (expand-file-name default-directory)))
+                                        (eq (alist-get 'kind ghostel-identity) kind)))))
+                          (buffer-list)))))
+        (if existing-buf
+            (progn
+              (with-current-buffer existing-buf
+                (evil-insert-state))
+              (pop-to-buffer existing-buf '((display-buffer-reuse-window display-buffer-same-window) . nil)))
+          (let* ((default-directory target-directory)
+                 (buf (generate-new-buffer (my/ghostel-buffer-name-by-dir-and-kind "" kind))))
+            (with-current-buffer buf
+              (pop-to-buffer-same-window buf)
+              (ghostel-exec buf program nil `((kind . ,kind) (command . (,program)))))))))
+
     (defun my/ghostel ()
-      "Similar to ghostel, but always create a new buffer, and setup proper envvars."
       (interactive)
-      (let ((default-directory default-directory))
-        (when (or (my/scratch-buffer-p (current-buffer))
-                  (file-remote-p default-directory))
-          (setq default-directory "~/"))
-        (let* ((shell (or (executable-find "fish") "/bin/bash"))
-               (buf (generate-new-buffer (my/generate-unique-term-name "ghostel")))
-               (ghostel-environment (append (my/shell-environment)
-                                            ;; for optional shell integration
-                                            `(,(concat "EMACS_GHOSTEL_PATH=" (ghostel--resource-root))))))
-          (with-current-buffer buf
-            (pop-to-buffer-same-window buf)
-            (ghostel-exec buf shell)))))
+      (my/ghostel-start 'shell (or (executable-find "fish") "/bin/bash")))
 
     (defun my/ghostel-eval-b64-cmd (&rest encoded-args)
       (let ((args (mapcar (lambda (v) (decode-coding-string (base64-decode-string v) 'utf-8)) encoded-args)))
@@ -2769,117 +2789,13 @@ Returns a string like '*term*<fun-girl>' that doesn't clash with existing buffer
            ((string-prefix-p "/" url)
             `(file . ,url))))))
     (with-eval-after-load 'embark
-      (add-to-list 'embark-target-finders #'my/ghostel-find-link-as-embark-target)))
+      (add-to-list 'embark-target-finders #'my/ghostel-find-link-as-embark-target))
 
-  (when (fboundp 'my/term-send-notification)
-    (setopt ghostel-notification-function #'my/term-send-notification))
+    (when (fboundp 'my/term-send-notification)
+      (setopt ghostel-notification-function #'my/term-send-notification)))
+
 
   )  ;; }}}
-
-(progn  ;; Project+Term
-
-  (defvar projterm-running nil
-    "List of alist, with keys: 'buffer 'type 'dir.
-Dir must ends with /.
-Sort by dir in reverse order (so that during search, a closer one would be matched first).")
-
-  (defun projterm-clean-killed ()
-    (setq projterm-running (cl-remove-if (lambda (item) (not (buffer-live-p (alist-get 'buffer item))))
-                                         projterm-running)))
-
-  (defun projterm-find (type &optional dir)
-    "Return item of TYPE program in DIR, or nil if not found."
-    (projterm-clean-killed)
-    (unless (file-remote-p (or dir default-directory))
-      (setq dir (file-name-as-directory (expand-file-name (or dir default-directory))))
-      (let ((home (expand-file-name "~/")))
-        (cl-loop for item in projterm-running
-                 if (let-alist item (and (equal .type type)
-                                         (if (equal .dir home)
-                                             (equal dir home)
-                                           (string-prefix-p .dir dir))))
-                 return item))))
-
-  ;; support both eat and ghostel exit hook
-  (defun projterm--process-exited (proc-or-buf &rest _)
-    (let ((buf (pcase proc-or-buf
-                 ((pred bufferp) proc-or-buf)
-                 ((pred processp) (process-buffer proc-or-buf))
-                 (_ (error "Invalid proc-or-buf %s" proc-or-buf)))))
-      (setq projterm-running
-            (cl-delete-if (lambda (item) (eq buf (alist-get 'buffer item)))
-                          projterm-running))
-      (force-mode-line-update t)))
-
-  (setq projterm--term-kind 'ghostel)
-  (defun projterm-run (type dir prog)
-    (projterm-clean-killed)
-    (setq dir (file-name-as-directory (expand-file-name dir)))
-    (cl-assert (not (projterm-find type dir)))
-    (let* ((default-directory dir)
-           (process-environment
-            (append '("EDITOR=emacsclient-on-current-server") process-environment))
-           (buf (get-buffer-create (my/generate-unique-term-name (format "%s-%s" (symbol-name projterm--term-kind) type)))))
-      (push `((buffer . ,buf) (type . ,type) (dir . ,dir))
-            projterm-running)
-      (setq projterm-running (sort projterm-running
-                                   :key (lambda (item) (alist-get 'dir item))
-                                   :lessp #'string>))
-      (with-current-buffer buf
-        (pop-to-buffer buf)
-        (pcase projterm--term-kind
-          ('ghostel
-           (add-hook 'ghostel-exit-functions #'projterm--process-exited 0 t)
-           (ghostel-exec buf prog))))))
-
-  (defun projterm--maybe-workspace-dir (dir)
-    "If DIR is HOME, ~/Code or ~/work, create and return a fresh agent-workspace dir.
-Otherwise return DIR unchanged.  Mirrors sandbox-run's agent-workspace logic."
-    (let ((dir (directory-file-name (expand-file-name dir))))
-      (if (member dir (mapcar (lambda (d) (directory-file-name (expand-file-name d)))
-                              '("~/" "~/Code" "~/work")))
-          (let ((base (expand-file-name
-                       (format "agent-workspace/%s-" (format-time-string "%Y%m%d"))
-                       (expand-file-name "~/"))))
-            (make-directory (file-name-directory base) t)
-            (file-name-as-directory (make-temp-file base t)))
-        (file-name-as-directory dir))))
-
-  (defun projterm-open-or-run (type prog-or-callback-to-return-dir-and-prog)
-    ;; use HOME as current dir with C-u prefix
-    (let ((default-directory (projterm--maybe-workspace-dir
-                              (if current-prefix-arg
-                                  (expand-file-name "~/")
-                                default-directory))))
-      (if-let* ((item (projterm-find type)))
-          (pop-to-buffer (alist-get 'buffer item))
-        (cond
-         ((stringp prog-or-callback-to-return-dir-and-prog)
-          (projterm-run type
-                        (or (my/current-project-root) default-directory)
-                        prog-or-callback-to-return-dir-and-prog))
-         (t
-          (apply #'projterm-run type
-                 (funcall prog-or-callback-to-return-dir-and-prog))))
-        (force-mode-line-update t))))
-
-  (defun projterm-mode-line ()
-    (unless (file-remote-p default-directory)
-      (let ((dir (file-name-as-directory (expand-file-name default-directory))))
-        (cl-loop for item in projterm-running
-                 if (string-prefix-p (alist-get 'dir item) dir)
-                 collect (alist-get 'type item) into all-types
-                 finally return (mapconcat #'symbol-name (seq-uniq all-types) ",")))))
-  (byte-compile 'projterm-mode-line)
-
-  (setq projterm-mode-line-format '(:eval (projterm-mode-line)))
-  (put 'projterm-mode-line-format 'risky-local-variable t)  ;; required for :eval to work
-
-  (add-to-list 'mode-line-misc-info 'projterm-mode-line-format 'append)
-  (put 'mode-line-misc-info 'risky-local-variable t)
-
-  )
-
 
 (progn  ;; completion {{{
   ;; the default value is 'tags-completion-at-point-functions
@@ -4207,58 +4123,6 @@ Returns a list of secrets for all matching entries."
 
 (progn  ;; AI {{{
 
-  (use-package hydra  ;; for defining AI key binding
-    :nixpkg hydra
-    :commands (my/hydra-ai/body)
-    :init
-    (evil-define-key '(normal visual motion) 'global
-      (kbd "C-a") #'my/hydra-ai/body)
-    :config
-
-    (defun my/hydra-projterm--running-status (type)
-      (if-let* ((item (projterm-find type)))
-          (concat (propertize "RUNNING" 'face 'success)
-                  ": "
-                  (replace-regexp-in-string
-                   "^.+exec " ""
-                   (string-join
-                    (process-command
-                     (get-buffer-process (alist-get 'buffer item)))
-                    " "))
-                  " @ "
-                  (propertize (abbreviate-file-name (alist-get 'dir item)) 'face 'font-lock-comment-face))
-        (propertize "NOT RUNNING" 'face 'warning)))
-
-    (defhydra my/hydra-ai
-      (nil nil :exit t :color blue :hint nil)
-      "
-=== AI! ===
-
-*Chat*
-_i_: Pi @ Emacs - Chat flavor
-
------------
-
-*Kimi*   %s(my/hydra-projterm--running-status 'kimi)
-_k_: Open or start kimi-cli
-
-*Claude* %s(my/hydra-projterm--running-status 'claude)
-_c_: Open or start claude
-
-*Codex*  %s(my/hydra-projterm--running-status 'codex)
-_x_: Open or start codex
-
-*Pi*     %s(my/hydra-projterm--running-status 'pi)
-_p_: Open or start pi
-"
-      ("i" my/pilish-chat-flavor)
-      ("c" (projterm-open-or-run 'claude "claude"))
-      ("k" (projterm-open-or-run 'kimi "kimi"))
-      ("x" (projterm-open-or-run 'codex "codex"))
-      ("p" (projterm-open-or-run 'pi "pi"))
-      )
-    )
-
   (use-package plz
     :nixpkg plz
     :config
@@ -4387,6 +4251,9 @@ _p_: Open or start pi
     (pilish-quit-without-confirmation t)
     (pilish-executable '("pi-readonly"))
     :commands (my/pilish-chat-flavor)
+    :init
+    (evil-define-key '(normal visual motion) 'global
+      (kbd "C-a i") #'my/pilish-chat-flavor)
     :config
     (require 'pilish-evil)
 
