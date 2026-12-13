@@ -12,7 +12,7 @@
 
 **Guidelines about workspace**:
 
-- If you need a temporary directory to store files, e.g., downloaded contents, one-time helper scripts, execution result, etc., do not use `/tmp`, neither should you use create new directories under current directory (unless the current directory is already a temporary workspace); instead, run exactly `mktemp -d -p ~/tmp agent-workspace-$(date +%Y%m%d)-XXXXXX` to create a new folder, use it across the entire session.
+- If you need a temporary directory to store files, e.g., downloaded contents, one-time helper scripts, execution result, etc., use a directory under ~/agent-workspace/. If your current working directory is already under ~/agent-workspace/, use it; otherwise, create a new one with command `mktemp -d -p ~/agent-workspace $(date +%Y%m%d)-XXXXXX` and use it across the entire session. Do not use `/tmp`, neither should you create new temporary directories under code repo.
 
 **Guidelines about external access**:
 
