@@ -2633,12 +2633,11 @@ When DEFERRED is not nil, wrap FN with `my/wrap-deferred'."
     (ghostel-program-status-functions '(ghostel-status-notify))  ;; remove ghostel-status-mode-line
     (ghostel-buffer-name-function #'my/ghostel-buffer-name-by-dir-and-kind)
     (ghostel-buffer-identification-format "%b")  ;; remove "(%.30t)" (title). the title most likely just include "fish" or current dir
-    :commands (my/ghostel my/ghostel-start ghostel-exec)
+    :commands (my/ghostel-start my/ghostel-start-shell ghostel-exec my/agent-workspace-new-dir)
     :init
-    (evil-ex-define-cmd "term" #'my/ghostel)
     (evil-define-key '(normal motion emacs) 'global
-      (kbd "<C-return>") #'my/ghostel
-      (kbd "C-a p") (lambda () (interactive) (my/ghostel-start 'pi "pi")))
+      (kbd "<C-return>") #'my/ghostel-start-shell
+      (kbd "C-a p") (lambda () (interactive) (my/ghostel-start 'pi "pi" #'my/agent-workspace-new-dir)))
     :config
     (defun my/ghostel-buffer-name-by-dir-and-kind (_title &optional kind)
       "Similar to `ghostel-buffer-name-by-directory' but also consider 'kind in `ghostel-identity'."
@@ -2659,25 +2658,33 @@ When DEFERRED is not nil, wrap FN with `my/wrap-deferred'."
             ;; for optional shell integration
             ,(concat "EMACS_GHOSTEL_PATH=" (ghostel--resource-root))))
 
-    (defun my/ghostel-start (kind program)
+    (defun my/agent-workspace-new-dir ()
+      (let ((base (expand-file-name
+                   (format "~/agent-workspace/%s-" (format-time-string "%Y%m%d")))))
+        (make-directory (file-name-directory base) t)
+        (file-name-as-directory (make-temp-file base t))))
+
+    (defun my/ghostel-start (kind program double-prefix-cwd)
       "Run PROGRAM with ghostel with `ghostel-identity' of KIND.
 
 It's a hybrid of `ghostel' and `ghostel-project':
-- Run the program in current project root, or (if prefixed with double C-u) current directory.
+- Run the program in current project root, or (if prefixed with double C-u) DOUBLE-PREFIX-CWD.
 - Find matching ghostel with same KIND and directory, select it, unless prefix arg is set
 
 aka:
 - Default: select or start new in project root
 - Single C-u: start new in project root
-- Double C-u: start new in current directory
+- Double C-u: start new in DOUBLE-PREFIX-CWD
+
+Note that DOUBLE-PREFIX-CWD can be either a path or a function that returns the path.
 "
       (let* ((prefix-num (prefix-numeric-value current-prefix-arg))
              (target-directory (file-name-as-directory
                                 (expand-file-name
-                                 (cond
-                                  ((file-remote-p default-directory) "~/")
-                                  ((> prefix-num 4) default-directory)
-                                  (t (or (my/current-project-root) default-directory))))))
+                                 (if-let* ((_ (<= prefix-num 4))
+                                           (root (my/current-project-root)))
+                                     root
+                                   (if (functionp double-prefix-cwd) (funcall double-prefix-cwd) double-prefix-cwd)))))
              (existing-buf
               (when (<= prefix-num 1)
                 (seq-find (lambda (b)
@@ -2701,9 +2708,12 @@ aka:
               (pop-to-buffer-same-window buf)
               (ghostel-exec buf program nil `((kind . ,kind) (command . (,program)))))))))
 
-    (defun my/ghostel ()
+    (defun my/ghostel-start-shell ()
       (interactive)
-      (my/ghostel-start 'shell (or (executable-find "fish") "/bin/bash")))
+      (my/ghostel-start
+       'shell
+       (or (executable-find "fish") "/bin/bash")
+       (if (file-remote-p default-directory) "~/" default-directory)))
 
     (defun my/ghostel-eval-b64-cmd (&rest encoded-args)
       (let ((args (mapcar (lambda (v) (decode-coding-string (base64-decode-string v) 'utf-8)) encoded-args)))
