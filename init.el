@@ -2713,7 +2713,10 @@ Note that DOUBLE-PREFIX-CWD can be either a path or a function that returns the 
       (my/ghostel-start
        'shell
        (or (executable-find "fish") "/bin/bash")
-       (if (file-remote-p default-directory) "~/" default-directory)))
+       (if (or (my/scratch-buffer-p (current-buffer))
+               (file-remote-p default-directory))
+           "~/"
+         default-directory)))
 
     (defun my/ghostel-eval-b64-cmd (&rest encoded-args)
       (let ((args (mapcar (lambda (v) (decode-coding-string (base64-decode-string v) 'utf-8)) encoded-args)))
