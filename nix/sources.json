@@ -41,10 +41,10 @@
         "homepage": "http://www.gnu.org/software/emacs/",
         "owner": "emacs-mirror",
         "repo": "emacs",
-        "rev": "60e7cf1dad654820968a33ae06bad45ba1118c85",
-        "sha256": "1x0qh2dr16qavd7k1j5yxirr7s79l6mlypn2ysyw23zfm8d8pfmj",
+        "rev": "a1f5461455748bf3b98a8baa936683661262bfe4",
+        "sha256": "07wg4sbjcy5abp40mp31wjsc6011dbhxx8ahiv70c0ilyk6pfsx0",
         "type": "tarball",
-        "url": "https://github.com/emacs-mirror/emacs/archive/60e7cf1dad654820968a33ae06bad45ba1118c85.tar.gz",
+        "url": "https://github.com/emacs-mirror/emacs/archive/a1f5461455748bf3b98a8baa936683661262bfe4.tar.gz",
         "url_template": "https://github.com/<owner>/<repo>/archive/<rev>.tar.gz"
     },
     "emacs-lsp-booster": {
@@ -101,10 +101,10 @@
         "homepage": "",
         "owner": "blahgeek",
         "repo": "lark-suite-skills",
-        "rev": "0d4ad8ec24fc81d23c665ca52535cc266da2b6d6",
-        "sha256": "1wl1cwhjmhl2i6lkkqpgmfqgzwp21n48v66silppfs3jp86ambyl",
+        "rev": "f9d9eaad62cbb303d1cbc7a83228778b7ab7489c",
+        "sha256": "0x1cf93lyxvz0jqnfrxbjd17dv1s569sa88hszkicx1fm7ni3npg",
         "type": "tarball",
-        "url": "https://github.com/blahgeek/lark-suite-skills/archive/0d4ad8ec24fc81d23c665ca52535cc266da2b6d6.tar.gz",
+        "url": "https://github.com/blahgeek/lark-suite-skills/archive/f9d9eaad62cbb303d1cbc7a83228778b7ab7489c.tar.gz",
         "url_template": "https://github.com/<owner>/<repo>/archive/<rev>.tar.gz"
     },
     "nixpkgs": {
@@ -113,10 +113,10 @@
         "homepage": null,
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "619c39f6eac5d1ed6b8f073a9414baf7034b2356",
-        "sha256": "1m4bsj927vplp8rd4fgb789cf897frgvcnp8q8w51bsycvjqzbd1",
+        "rev": "5845f98838c97f955775009bea141c8e442b692c",
+        "sha256": "09v3m97lgv508pqwvzviy2v2cx84chrqdjihpzxh98dpfh09jl7m",
         "type": "tarball",
-        "url": "https://github.com/NixOS/nixpkgs/archive/619c39f6eac5d1ed6b8f073a9414baf7034b2356.tar.gz",
+        "url": "https://github.com/NixOS/nixpkgs/archive/5845f98838c97f955775009bea141c8e442b692c.tar.gz",
         "url_template": "https://github.com/<owner>/<repo>/archive/<rev>.tar.gz"
     },
     "pyproject-nix": {

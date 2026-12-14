@@ -2624,7 +2624,6 @@ When DEFERRED is not nil, wrap FN with `my/wrap-deferred'."
     (ghostel-mouse-drag-input-mode nil)
     (ghostel-mark-activation-input-mode nil)
     (ghostel-ignore-cursor-change t)
-    (ghostel-buffer-name-function nil)
     (ghostel-readonly-fast-exit nil)
     (ghostel-detect-password-prompts nil)
     (ghostel-tramp-shell-integration nil)
@@ -2798,14 +2797,18 @@ Note that DOUBLE-PREFIX-CWD can be either a path or a function that returns the 
                 (string-prefix-p "https://" url))
             `(url . ,url))
            ((string-prefix-p "file://" url)
-            `(file . ,(string-remove-prefix "file://" url)))
+            `(file . ,(replace-regexp-in-string
+                       ;; replace #L10-L20 at the end. TODO: support this in embark?
+                       (rx "#" (any ?L digit ?-) eos) ""
+                       (string-remove-prefix "file://" url))))
            ((string-prefix-p "/" url)
             `(file . ,url))))))
+    ;; (replace-regexp-in-string (rx bos "file://" (group (+ (not ?#))) (? "#L" )))
     (with-eval-after-load 'embark
       (add-to-list 'embark-target-finders #'my/ghostel-find-link-as-embark-target))
 
     (when (fboundp 'my/term-send-notification)
-      (setopt ghostel-notification-function #'my/term-send-notification)))
+      (setopt ghostel-notification-functions '(my/term-send-notification))))
 
 
   )  ;; }}}

@@ -13,7 +13,7 @@ let
   # To update WebBridge: choose a release from latest/version.json, set this
   # version, copy the two binary hashes from that manifest, and recompute the
   # skill fetchzip hash below with `nix-prefetch-url --unpack <skill-url>`.
-  kimiWebbridgeVersion = "v2.0.39";
+  kimiWebbridgeVersion = "v2.0.41";
 
   myPkgs = {
 
@@ -49,14 +49,19 @@ let
       })
     );
 
-    jujutsu = origPkgs.jujutsu.overrideAttrs (old: {
+    jujutsu = origPkgs.jujutsu.overrideAttrs (finalAttrs: old: {
       patches = (old.patches or []) ++ [
         (pkgs.fetchpatch {
-          # LFS snapshot filter support, ported to jujutsu 0.47.1.
-          url = "https://github.com/blahgeek/jujutsu/commit/bc245abcf72d1aded57be28129e0fad55972a381.patch";
-          hash = "sha256-KkikwK1CM1HNXssapv4fGJ5rJTHrrSKrH0zyfb6sx28=";
+          # LFS snapshot filter support, ported to jujutsu 0.48.0.
+          url = "https://github.com/blahgeek/jujutsu/commit/3931ada3b09b2a05bf979dc8044ca4380f0f6232.patch";
+          hash = "sha256-VQt+btSUCwFGQ+AkGWoObg3Ii28Zr3DMSnojogWqxKs=";
         })
       ];
+      cargoDeps = pkgs.rustPlatform.fetchCargoVendor {
+        inherit (old) pname version src;
+        inherit (finalAttrs) patches;
+        hash = "sha256-KQ8IGI4gjYmY/YmvsS6VZrrJdnG9sHMa0zxUoXh4X30=";
+      };
     });
 
     kimi-webbridge = let
@@ -65,10 +70,10 @@ let
           throw "kimi-webbridge is only packaged for Linux"
         else if pkgs.stdenv.hostPlatform.isAarch64 then {
           arch = "arm64";
-          hash = "sha256-gFy0Qz1pA5JMZ54luUVKSc8dOV8K9n4lbB5LzgT8ZdY=";
+          hash = "sha256-QOjDfnjlysdzqDJ32wV8zvpJwyq9YIieKl0ZqoaSsnU=";
         } else if pkgs.stdenv.hostPlatform.isx86_64 then {
           arch = "amd64";
-          hash = "sha256-IAF/6PqvlQzO6EnsTvw51lWEjgifcEjVzOjGHKWT6yU=";
+          hash = "sha256-oXJPp+pYfap85AWJ23fM7rhfTbZmNoaqLXRLiQL8vfI=";
         } else
           throw "kimi-webbridge is only packaged for Linux aarch64 and x86_64";
     in pkgs.stdenvNoCC.mkDerivation {
@@ -87,7 +92,7 @@ let
     kimi-webbridge-skill = let
       src = pkgs.fetchzip {
         url = "https://cdn.kimi.com/webbridge/${kimiWebbridgeVersion}/skills/kimi-webbridge.tar.gz";
-        hash = "sha256-LrRyUE3Scrxmx14RZPnNlrCKlsBdmYNbWlB5xEPPGec=";
+        hash = "sha256-lxyNr5oSMh7B1OfnEftn4xxHQhTFH/tt7w6Vu8wE8qY=";
         stripRoot = true;
       };
     in pkgs.runCommand "kimi-webbridge-skill" {} ''
