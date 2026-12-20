@@ -2633,6 +2633,7 @@ When DEFERRED is not nil, wrap FN with `my/wrap-deferred'."
     (ghostel-program-status-functions '(ghostel-status-notify))  ;; remove ghostel-status-mode-line
     (ghostel-buffer-name-function #'my/ghostel-buffer-name-by-dir-and-kind)
     (ghostel-buffer-identification-format "%b")  ;; remove "(%.30t)" (title). the title most likely just include "fish" or current dir
+    (ghostel-initial-input-mode 'char)
     :commands (my/ghostel-start my/ghostel-start-shell ghostel-exec my/agent-workspace-new-dir)
     :init
     (evil-define-key '(normal motion emacs) 'global
@@ -2707,7 +2708,8 @@ Note that DOUBLE-PREFIX-CWD can be either a path or a function that returns the 
                  (buf (generate-new-buffer (my/ghostel-buffer-name-by-dir-and-kind "" kind))))
             (with-current-buffer buf
               (pop-to-buffer-same-window buf)
-              (ghostel-exec buf program nil `((kind . ,kind) (command . (,program)))))))))
+              (ghostel-exec buf program nil `((kind . ,kind) (command . (,program))))
+              (evil-insert-state))))))
 
     (defun my/ghostel-start-shell ()
       (interactive)
