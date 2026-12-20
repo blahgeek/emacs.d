@@ -11,6 +11,10 @@ if test (uname) = Darwin
     set -gx LANG en_US.UTF-8
 end
 
+if test -n "$JJ_CONFIG" -a -e "$HOME/.config/jj/config.toml"
+    set -gx JJ_CONFIG "$JJ_CONFIG:$HOME/.config/jj/config.toml"
+end
+
 if status is-interactive
     # ---- Abbreviations (xonshconf/env.xsh abbrevs) ----
     # NOTE: the xonsh abbrevs could also expand after "sudo " (allow_sudo);
@@ -71,14 +75,3 @@ end
 if test -n "$EMACS_GHOSTEL_PATH" -a -f "$EMACS_GHOSTEL_PATH/etc/shell/ghostel.fish"
     source "$EMACS_GHOSTEL_PATH/etc/shell/ghostel.fish"
 end
-
-# ---- Intentionally not migrated ----
-# - $AUTO_CD:                     builtin in fish
-# - $XONSH_HISTORY_* / $HISTCONTROL: fish history behaves differently, defaults are fine
-# - $XONSH_COLOR_STYLE etc.:      fish colors via fish_color_* (conf.d/fish_frozen_theme.fish)
-# - xontrib autojump:             no equivalent configured; consider zoxide if needed
-# - $TITLE:                       fish has a builtin fish_title (command + cwd)
-# - $BASH_COMPLETIONS:            fish uses its own completion system
-# - completions/async-prompt tuning: xonsh/prompt_toolkit specific
-# - xonshconf/envvar_filter.py:   works around xonsh env leaking into subprocesses, not needed
-# - vterm/ghostel emacs integration: dropped on purpose, EAT only

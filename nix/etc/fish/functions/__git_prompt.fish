@@ -5,7 +5,7 @@
 function __git_prompt
     # locate gitstatus.sh relative to this file (functions/ -> config dir),
     # so the whole config directory can live anywhere
-    set -l script (path dirname (path dirname (status filename)))/gitstatus.sh
+    set -l script (path dirname (status filename))/gitstatus.sh
     test -x $script; or return 1
 
     set -l extra_args '--no-optional-locks -c gc.auto=0 -c maintenance.auto=false'

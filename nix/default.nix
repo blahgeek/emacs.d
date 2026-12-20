@@ -237,15 +237,6 @@ pkgs.buildEnv {
         ];
       };
       deps = [
-        # some tools for agent that should use different configs then for me
-        (mkWrapper {
-          name = "git";
-          pkg = pkgs.git;
-          envs = {
-            GIT_CONFIG_GLOBAL = "${mkConfigDir ./etc/git}/config-agent";
-          };
-        })
-
         # Single-user build (DROPBEAR_SVR_MULTIUSER=0) for running in an
         # unprivileged userns container where only one uid is mapped and
         # setgroups(2) is denied.
@@ -274,6 +265,11 @@ pkgs.buildEnv {
               GH_TOKEN:api.github.com:blahgeek^agent-ro
             '';
         RUN_PI_EXTRA_ARGS = "--append-system-prompt ${./etc/pi/sp-append.md}";
+
+        PI_OFFLINE = "true";
+        PI_HARDWARE_CURSOR = "1";
+
+        GIT_CONFIG_GLOBAL = "${mkConfigDir ./etc/git}/config-agent";
       };
       # to make system prompt (which include pi package dir) short. see run.sh
       piPackageDir = "${pkgs.pi-coding-agent}/lib/node_modules/pi-monorepo";
@@ -367,39 +363,24 @@ pkgs.buildEnv {
     in
       epkgs.emacsWithPackages (_: initElPkgs)
   )] ++ [
+
     (mkWrapper {
-      name = "git";
-      pkg = pkgs.git;
+      name = "fish";
+      pkg = (pkgs.fish.override {
+        useOperatingSystemEtc = false;  # do not load /etc/fish
+        # prevent rebuilding fish every time ./etc/fish changes
+        fishEnvPreInit = "set -l _config $_FISH_USER_CONFIG; set -e _FISH_USER_CONFIG; source $_config";
+      });
       envs = {
-        GIT_CONFIG_GLOBAL = "${mkConfigDir ./etc/git}/config";
-      };
-    })
-    (mkWrapper {
-      name = "rg";
-      pkg = pkgs.ripgrep;
-      envs = {
+        _FISH_USER_CONFIG = "${mkConfigDir ./etc/fish}/config.fish";
         RIPGREP_CONFIG_PATH = ./etc/ripgrep/ripgrep.config;
-      };
-    })
-    (mkWrapper {
-      name = "jj";
-      pkg = pkgs.jujutsu;
-      deps = [ pkgs.git pkgs.fzf ];
-      envs = {
         GIT_CONFIG_GLOBAL = "${mkConfigDir ./etc/git}/config";
+        # JJ_CONFIG should be set to "<this-config.toml>:~/.config/jj/config.toml"
+        # However this is not easy to define here due to quoting issues.
+        # Instead, it's appended in fish config
+        JJ_CONFIG = "${mkConfigDir ./etc/jj}/config.toml";
       };
-      # envs would quote ~/.config/jj/config which cannot work
-      scriptPrepend = ''export JJ_CONFIG=${"${mkConfigDir ./etc/jj}/config.toml"}:~/.config/jj/config.toml'';
     })
-    (
-      let wrapped = (pkgs.writeShellScriptBin "fish" ''
-        _FISH_CONFIG=${mkConfigDir ./etc/fish}
-        exec ${pkgs.fish}/bin/fish -C "source $_FISH_CONFIG/config.fish" "$@"
-      ''); in pkgs.symlinkJoin {
-        name = "fish";
-        paths = [ wrapped pkgs.fish ];
-      }
-    )
 
     (mkWrapper {
       name = "notmuch";
@@ -487,6 +468,7 @@ pkgs.buildEnv {
     pkgs.gdb
     pkgs.gh
     pkgs.ghostty.terminfo
+    pkgs.git
     pkgs.git-lfs
     pkgs.glab
     pkgs.gnugrep
@@ -506,6 +488,7 @@ pkgs.buildEnv {
     pkgs.iperf
     pkgs.iproute2
     pkgs.jq
+    pkgs.jujutsu
     pkgs.just
     pkgs.kimi-webbridge
     pkgs.kubectl
@@ -539,6 +522,7 @@ pkgs.buildEnv {
     # when disabled, the feature is still present, but it would use system's fusermount3
     (pkgs.rclone.override { enableCmount = pkgs.stdenv.isDarwin; })
     pkgs.regclient
+    pkgs.ripgrep
     pkgs.rsync
     pkgs.rustup
     pkgs.slirp4netns
