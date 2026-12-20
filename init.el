@@ -2689,6 +2689,7 @@ Note that DOUBLE-PREFIX-CWD can be either a path or a function that returns the 
                 (seq-find (lambda (b)
                             (and (buffer-live-p b)
                                  (persp-is-current-buffer b)
+                                 (not (eq b (current-buffer)))  ;; never match the current buffer; create a new one if invoking from a matching buffer
                                  (with-current-buffer b
                                    (and (derived-mode-p 'ghostel-mode)
                                         ;; check `default-directory', not 'project-root in ghostel-identity,
