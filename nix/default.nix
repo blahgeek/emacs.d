@@ -128,9 +128,6 @@ let
   pyproject-nix = (import sources.pyproject-nix) { inherit lib; };
   uv2nix = (import sources.uv2nix) { inherit lib pyproject-nix; };
 
-  # NOTE: 为什么倾向于用wrapper把配置文件和exe绑定，而不是用home manager的文件管理拷贝到~/下？
-  # 因为这样运行sandbox的时候直接就能用，不需要记得暴露~/下的各种目录
-  # 然后 ~/ 下的可以作为node-local的配置去引用（如果支持的话）
   # This custom mkWrapper combines symlinkJoin & writeShellApplication.
   # symlinkJoin is required for linking other shared files to ~/.nix-profile/
   # Do not use the usual symlinkJoin + postBuild wrapProgram because it's not easy to use
@@ -369,23 +366,29 @@ pkgs.buildEnv {
       epkgs.emacsWithPackages (_: initElPkgs)
   )] ++ [
 
-    (mkWrapper {
-      name = "fish";
-      pkg = (pkgs.fish.override {
-        useOperatingSystemEtc = false;  # do not load /etc/fish
-        # prevent rebuilding fish every time ./etc/fish changes
-        fishEnvPreInit = "set -l _config $_FISH_USER_CONFIG; set -e _FISH_USER_CONFIG; source $_config";
-      });
-      envs = {
-        _FISH_USER_CONFIG = "${mkConfigDir ./etc/fish}/config.fish";
-        RIPGREP_CONFIG_PATH = ./etc/ripgrep/ripgrep.config;
-        GIT_CONFIG_GLOBAL = "${mkConfigDir ./etc/git}/config";
-        # JJ_CONFIG should be set to "<this-config.toml>:~/.config/jj/config.toml"
-        # However this is not easy to define here due to quoting issues.
-        # Instead, it's appended in fish config
-        JJ_CONFIG = "${mkConfigDir ./etc/jj}/config.toml";
-      };
-    })
+    (
+      let
+        envs = {
+          RIPGREP_CONFIG_PATH = ./etc/ripgrep/ripgrep.config;
+          GIT_CONFIG_GLOBAL = "${mkConfigDir ./etc/git}/config";
+          # JJ_CONFIG should be set to "<this-config.toml>:~/.config/jj/config.toml"
+          # However this is not easy to define here due to quoting issues.
+          # Instead, it's appended in fish config
+          JJ_CONFIG = "${mkConfigDir ./etc/jj}/config.toml";
+        };
+        wrapped = pkgs.writeShellApplication {
+          name = "fish";
+          runtimeEnv = envs;
+          # other options that are not chosen:
+          # 1. override fishEnvPreInit: guarded by __fish_nixos_env_preinit_sourced once flag. So it does not work for subshell. Also for some reason the theme loading does not work here
+          # 2. write script to etc/fish/conf.d/user.fish: it only works after installing to ~/.nix-profile/. Running ./result/bin/fish directly does not work
+          text = ''exec ${pkgs.fish}/bin/fish -C "source ${mkConfigDir ./etc/fish}/config.fish" "$@"'';
+        };
+      in pkgs.symlinkJoin {
+        name = "fish";
+        paths = [ wrapped pkgs.fish ];
+      }
+    )
 
     (mkWrapper {
       name = "notmuch";
