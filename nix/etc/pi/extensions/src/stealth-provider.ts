@@ -11,7 +11,8 @@ import type { Api } from "@earendil-works/pi-ai";
  * Only active when the STEALTH_INTERNAL_MODEL_HOST environment variable is set
  * (a bare host or a full URL). On every startup it fetches
  * `<host>/v1/models/api.json`, which contains a provider -> models map, filters
- * the models through MODEL_WHITELIST and registers them as pi providers.
+ * the models through MODEL_WHITELIST, adds models listed in EXTRA_MODELS, and
+ * registers them as pi providers.
  *
  * The API key is taken from the STEALTH_INTERNAL_MODEL_APIKEY environment
  * variable (referenced via pi's "$ENV_VAR" config syntax, resolved per request).
@@ -68,6 +69,45 @@ const MODEL_WHITELIST: WhitelistEntry[] = [
 	{ model: /kimi-k3.*/, api: "openai-completions", original: ["moonshotai", "kimi-k3"] },
 	{ model: /coding-model-.*/, api: "openai-completions", original: ["moonshotai", "kimi-k3"] },
 	{ model: /deepseek-.*flash.*/, api: "openai-completions", original: ["deepseek", "deepseek-flash"] },
+];
+
+interface ExtraModelEntry {
+	/** Remote provider id in api.json that serves this model. */
+	provider: string;
+	/** Pi streaming API the model uses. */
+	api: Api;
+	/** Explicit config for models omitted from api.json's model list. */
+	model: ProviderChatModelConfig;
+}
+
+const EXTRA_MODELS: ExtraModelEntry[] = [
+	{
+		provider: "free-tokens_messages",
+		api: "anthropic-messages",
+		model: {
+			id: "claude-opus-5-5",
+			name: "Claude Opus 5.5",
+			reasoning: true,
+			input: ["text", "image"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 1000000,
+			maxTokens: 128000,
+			thinkingLevelMap: {
+				minimal: null,
+				low: "low",
+				medium: "medium",
+				high: "high",
+				xhigh: "xhigh",
+				max: "max",
+				off: null,
+			},
+			compat: {
+				// Mid-convo effort emits empty-content system messages that the proxy rejects.
+				forceAdaptiveThinking: true,
+				supportsTemperature: false,
+			},
+		},
+	},
 ];
 
 interface RemoteModel {
@@ -144,6 +184,10 @@ function buildProviderConfigs(
 			const entry = MODEL_WHITELIST.find((w) => w.api === api && w.model.test(rm.id));
 			if (!entry) continue;
 			models.push(buildModel(rm, entry, lookupCompat));
+		}
+		for (const extra of EXTRA_MODELS) {
+			if (extra.provider !== remoteId || extra.api !== api) continue;
+			if (!models.some((m) => m.id === extra.model.id)) models.push(extra.model);
 		}
 		if (models.length === 0) continue;
 		configs.push([
