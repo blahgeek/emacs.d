@@ -59,6 +59,18 @@
         "url": "https://github.com/blahgeek/emacs-lsp-booster/archive/004bb508c9a2d2877b9145fcccd5437f23a0b669.tar.gz",
         "url_template": "https://github.com/<owner>/<repo>/archive/<rev>.tar.gz"
     },
+    "emacs-overlay": {
+        "branch": "master",
+        "description": "Bleeding edge emacs overlay [maintainer=@adisbladis] ",
+        "homepage": "",
+        "owner": "nix-community",
+        "repo": "emacs-overlay",
+        "rev": "59dfff073bed11c5dad3a9720cef71f4a99825ca",
+        "sha256": "18328y134riq2rjd2axy5jbx9x4r96wd3ddmxahrcivda5glsdl6",
+        "type": "tarball",
+        "url": "https://github.com/nix-community/emacs-overlay/archive/59dfff073bed11c5dad3a9720cef71f4a99825ca.tar.gz",
+        "url_template": "https://github.com/<owner>/<repo>/archive/<rev>.tar.gz"
+    },
     "flake-compat": {
         "branch": "master",
         "description": null,

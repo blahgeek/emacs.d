@@ -5,6 +5,11 @@ let
 
   pkgs = origPkgs // myPkgs;
   origPkgs = import sources.nixpkgs {
+    overlays = [
+      # only apply overlay for emacs packages; not for emacs itself.
+      # to get newer emacs package versions
+      (import "${sources.emacs-overlay}/overlays/package.nix")
+    ];
     config.doCheckByDefault = false;
     config.allowUnfree = true;
   };

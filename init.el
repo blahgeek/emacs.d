@@ -2383,7 +2383,7 @@ Useful for modes that does not derive from `prog-mode'."
     :mode
     ((rx ".BUILD" eos) . bazel-build-mode)
     ("WORKSPACE\\.make\\." . bazel-workspace-mode)
-    :custom (bazel-mode-buildifier-before-save t)
+    :custom (bazel-buildifier-before-save t)
     :config
     ;; remove this auto-added hook. it may be slow. see bug#78545
     (remove-hook 'project-find-functions #'bazel-find-project))
@@ -2563,6 +2563,7 @@ Useful for modes that does not derive from `prog-mode'."
   )  ;;; }}}
 
 (progn  ;; Terminal {{{
+  ;; FIXME: remove?
   (use-package with-editor
     :nixpkg with-editor
     :commands with-editor)
@@ -4340,12 +4341,7 @@ Be clear, concise, and honest. Use tools when necessary."
 
     (defun my/pi-input-mode-setup ()
       (setq-local truncate-lines nil))
-    (add-hook 'pilish-input-mode-hook #'my/pi-input-mode-setup)
-
-    (defun my/pi-chat-mode-setup ()
-      ;; display same header line in chat-buffer just like input-buffer
-      (setq-local header-line-format '(:eval (pilish--header-line-string))))
-    (add-hook 'pilish-chat-mode-hook #'my/pi-chat-mode-setup))
+    (add-hook 'pilish-input-mode-hook #'my/pi-input-mode-setup))
 
   ) ;; }}}
 
