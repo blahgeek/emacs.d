@@ -4,10 +4,10 @@
 
 ## 目录说明
 
-1. **Nix Home Manager 配置**
-   - 主入口：`./nix/home.nix`。**没有启动flake，传统nix方案**
+1. **Nix 配置**
+   - 主入口：`./nix/default.nix`。**没有启动flake，传统nix方案**。是个`buildEnv`，用来被`nix-env`安装到系统。
    - 版本来源：`nix/sources.json`、`nix/sources.nix`（由 `niv` 管理）
-   - 附加资源：`nix/etc/`（会被 `home.nix` 引用并安装到系统）
+   - 附加资源：`nix/etc/`（会被 `default.nix` 引用并安装到系统）
 
 2. **Emacs 配置**
    - 根目录下：`init.el`、`early-init.el`
@@ -36,5 +36,5 @@
 
 ## 修改 Nix 配置注意事项
 
-1. 修改 `nix/home.nix` 或相关配置后，可以在`./nix`目录下运行`home-manager -f home.nix build`构建，并可以从`result`目录中查看结果甚至运行构建出来的程序。但不要运行"switch"使得全局生效。
+1. 修改 `nix/default.nix` 或相关配置后，可以在`./nix`目录下运行`nix-build`构建，并可以从`result`目录中查看结果甚至运行构建出来的程序。但不要运行"nix-env"使得全局生效。
 

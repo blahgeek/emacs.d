@@ -217,13 +217,10 @@ let
 
 in
 
-{
-  home.username = builtins.getEnv "USER";
-  home.homeDirectory = builtins.getEnv "HOME";
-  home.stateVersion = "25.11";
-  programs.home-manager.enable = true;
+pkgs.buildEnv {
+  name = "blahgeek-profile";
 
-  home.packages =
+  paths =
     (let
       # PI CODING AGENT
       skills = pkgs.symlinkJoin {
@@ -518,12 +515,14 @@ in
     pkgs.less
     pkgs.lsof
     pkgs.ltrace
+    pkgs.man
     pkgs.moreutils
     pkgs.mtr
     pkgs.mutagen
     pkgs.ncdu
     pkgs.neovim
     pkgs.niv
+    pkgs.nix
     pkgs.nmap
     pkgs.nodejs
     pkgs.offlineimap
@@ -614,7 +613,21 @@ in
 
   ++ pkgs.lib.mapAttrsToList (_: v: v) myScripts;
 
+  # similar to home-manager's programs.man.generateCaches
   # https://wiki.nixos.org/wiki/Apropos
   # 'fish' rely on this to complete 'man' cmd
-  programs.man.generateCaches = true;
+  nativeBuildInputs = [ pkgs.man ];
+  postBuild = ''
+    if [ -d "$out/share/man" ]; then
+      echo "MANDB_MAP $out/share/man $out/share/man" \
+        > "$TMPDIR/man.conf"
+      mandb \
+        -C "$TMPDIR/man.conf" \
+        --no-straycats \
+        --create \
+        "$out/share/man"
+    fi
+    '';
+
+  # programs.man.generateCaches = true;
 }
