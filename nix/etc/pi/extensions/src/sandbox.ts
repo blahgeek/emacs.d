@@ -126,7 +126,8 @@ const DEFAULT_ALLOW_ENTRIES: AllowEntry[] = [
 	{ path: "/lib64", mode: "ro" },
 	{ path: "/nix", mode: "ro" },
 	{ path: "/var/nix", mode: "ro" },
-	{ path: "/pi", mode: "rw" },
+	{ path: "/pi/src", mode: "ro" },
+	{ path: "/pi/agent/skills", mode: "ro" },
 
 	{ path: "/tmp", mode: "rw" },
 	{ path: "/var/run/docker.sock", mode: "rw" },
@@ -134,7 +135,7 @@ const DEFAULT_ALLOW_ENTRIES: AllowEntry[] = [
 	{ path: `${homedir()}/Code`, mode: "ro" },
 	{ path: `${homedir()}/work`, mode: "ro" },
 	{ path: `${homedir()}/tmp`, mode: "rw" },
-	{ path: `${homedir()}/agent-workspace`, mode: "rw" },
+	{ path: `${homedir()}/agent-workspace`, mode: "rw" },  // should not allow list. enforced by ~/agent-workspace permission itself
 
 	{ path: `${homedir()}/.aliyun`, mode: "rw" },  // uses External to get sts, so it's ok
 	{ path: `${homedir()}/.cache`, mode: "rw" },
