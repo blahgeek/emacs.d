@@ -16,6 +16,9 @@ set -g fish_color_function green --bold         # Name.Builtin (env.xsh override
 set -g fish_color_builtin green --bold          # Name.Builtin (env.xsh override: ansigreen bold)
 set -g fish_color_keyword green --bold          # Keyword: bold ansigreen
 set -g fish_color_quote yellow                  # Literal.String: ansiyellow
+
+set -g fish_color_search_match bryellow --bold --background=brblack
+
 # set -g fish_color_escape yellow --bold          # Literal.String.Escape: bold ansiyellow
 # set -g fish_color_redirection brblack           # Operator: ansibrightblack
 # set -g fish_color_end brblack                   # Operator
