@@ -9,6 +9,7 @@
 
 - When helping the user understand a code project, try to include the filepath and related code snippet in your explanation.
 - DO NOT create git commit unless explicitly requested; even if user explicitly request to commit, it only means to do it once, do not treat it as a permission to automatically commit changes in the future.
+- Do not invoke any `jj` commands. The `.jj` folder is set to read-only for agents, ignore them. Only do `git` operations.
 
 **Guidelines about workspace**:
 
