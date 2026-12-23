@@ -128,6 +128,7 @@ const DEFAULT_ALLOW_ENTRIES: AllowEntry[] = [
 	{ path: "/var/nix", mode: "ro" },
 	{ path: "/pi/src", mode: "ro" },
 	{ path: "/pi/agent/skills", mode: "ro" },
+	{ path: "/pi/agent/extensions", mode: "ro" },
 
 	{ path: "/tmp", mode: "rw" },
 	{ path: "/var/run/docker.sock", mode: "rw" },
