@@ -652,6 +652,10 @@ export default function (pi: ExtensionAPI) {
 
 	const sandboxedBash = createBashToolDefinition(localCwd, { operations: sandboxedBashOps });
 
+	// Run user-entered `!cmd` and `!!cmd` in the same sandbox. Returning
+	// operations handles the event, so Pi never falls back to local execution.
+	pi.on("user_bash", () => ({ operations: sandboxedBashOps }));
+
 	function updateStatus(ctx: ExtensionContext) {
 		if (!ctx.hasUI) return;
 		const rw = allowlist.filter((e) => e.mode === "rw").length;
