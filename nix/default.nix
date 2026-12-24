@@ -251,9 +251,43 @@ pkgs.buildEnv {
         # prevent nesting
         pkgs.pi-coding-agent
       ];
+      piExtensionsSource = builtins.path {
+        path = ./etc/pi/extensions;
+        name = "pi-agent-extensions-source";
+        filter = path: type: baseNameOf path != "node_modules" && baseNameOf path != "result";
+      };
+      piExtensions = pkgs.buildNpmPackage {
+        pname = "pi-agent-extensions";
+        version = "0.0.0";
+        src = piExtensionsSource;
+        npmDepsHash = "sha256-ua/37IPH+m/Z9CMeOY3b50kwwuhzLc3rZl4T31TspH4=";
+        dontNpmBuild = true;
+        doCheck = true;
+        npmInstallFlags = [ "--ignore-scripts" "--omit=peer" ];
+        checkPhase = ''
+          runHook preCheck
+          mkdir -p node_modules/@earendil-works
+          ln -s "${piPackageDir}" node_modules/@earendil-works/pi-coding-agent
+          for package in pi-agent-core pi-ai pi-tui; do
+            ln -s "${piPackageDir}/node_modules/@earendil-works/$package" \
+              "node_modules/@earendil-works/$package"
+          done
+          ln -s "${piPackageDir}/node_modules/typebox" node_modules/typebox
+          node_modules/.bin/tsc --noEmit
+          runHook postCheck
+        '';
+        preInstall = "npm prune --ignore-scripts --omit=dev --omit=peer";
+        installPhase = ''
+          runHook preInstall
+          mkdir -p $out
+          cp package.json $out/
+          cp -r src/. node_modules $out/
+          runHook postInstall
+        '';
+      };
       piAgent = pkgs.linkFarm "pi-agent" [
         { name = "skills"; path = skills; }
-        { name = "extensions"; path = ./etc/pi/extensions/src; }
+        { name = "extensions"; path = piExtensions; }
         { name = "keybindings.json"; path = ./etc/pi/keybindings.json; }
         { name = "mcp.json"; path = ./etc/pi/mcp.json; }
       ];
