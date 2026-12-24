@@ -156,6 +156,7 @@ const DEFAULT_ALLOW_ENTRIES: AllowEntry[] = [
 	{ path: `${homedir()}/.local/share/uv`, mode: "rw" },
 	{ path: `${homedir()}/.local/share/agents`, mode: "rw" },
 	{ path: `${homedir()}/.agents`, mode: "rw" },
+	{ path: `${homedir()}/.profile.agents`, mode: "ro" },
 	{ path: `${homedir()}/.npm`, mode: "rw" },
 	{ path: `${homedir()}/.npm-packages`, mode: "rw" },
 	{ path: `${homedir()}/.cargo`, mode: "rw" },
@@ -487,15 +488,8 @@ const serverManager: SandboxServerManager = ((
 	globalThis as Record<symbol, SandboxServerManager | undefined>
 )[SERVER_STATE_KEY] ??= new SandboxServerManager());
 
-const OVERRIDE_ENV_VARS: Record<string, string | undefined> = {
-	PWD: undefined,
-	OLDPWD: undefined,
-	SHLVL: undefined,
-	EDITOR: undefined,
-	INSIDE_EMACS: undefined,
 
-	GH_TOKEN: 'github_pat_aicoof5fohCi4phu2aeg7yooteeXaexu',  // it's actually dummy
-};
+const ENVVAR_WHITELIST_RE: RegExp = /^(TERM|GIT_CONFIG|NIX_|PI_|HOME|USER|PATH)/;
 
 /**
  * Script interpreted by the remote login shell for each command: set the
@@ -505,12 +499,13 @@ const OVERRIDE_ENV_VARS: Record<string, string | undefined> = {
 function buildRemotePayload(command: string, cwd: string, env: NodeJS.ProcessEnv): string {
 	const lines: string[] = [];
 	for (let [key, value] of Object.entries(env)) {
-		if (Object.hasOwn(OVERRIDE_ENV_VARS, key)) value = OVERRIDE_ENV_VARS[key];
 		if (value === undefined) continue;
-		if (key.startsWith("BASH_FUNC_")) continue;
 		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+		if (!ENVVAR_WHITELIST_RE.test(key)) continue;
+
 		lines.push(`export ${key}=${shellQuote(value)}`);
 	}
+	lines.push(`[ -f ~/.profile.agents ] && source ~/.profile.agents`);
 	lines.push(`cd ${shellQuote(cwd)} || exit 1`);
 	lines.push(command);
 	return lines.join("\n");

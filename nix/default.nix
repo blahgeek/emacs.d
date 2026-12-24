@@ -140,7 +140,7 @@ let
           runtimeEnv = envs;
           text = scriptPrepend + "\n" + ''
             # by custom mkWrapper in home.nix
-            exec -a "$0" becbcb4e/bin/.${name}-wrapped "$@"
+            exec -a "$0" becbcb4e/bin/.${name}-impl "$@"
           '';
         };
     in
@@ -149,8 +149,8 @@ let
         paths = [ pkg ];
         buildInputs = [ pkgs.gnused ];
         postBuild = ''
-          [ -e $out/bin/.${name}-wrapped ] && exit 1
-          mv $out/bin/${name} $out/bin/.${name}-wrapped
+          [ -e $out/bin/.${name}-impl ] && exit 1
+          mv $out/bin/${name} $out/bin/.${name}-impl
           cat ${wrapperScript}/bin/${name}-script-tmp | sed 's|becbcb4e|'$out'|' > $out/bin/${name}
           chmod +x $out/bin/${name}
         '';
@@ -217,7 +217,30 @@ let
         (builtins.readDir ./etc/my-scripts))
   ;
 
-in
+  # a common shell launcher that sets common envvars and ~/.profile
+  wrapWithProfileLauncher =
+    let
+      envs = {
+        RIPGREP_CONFIG_PATH = ./etc/ripgrep/ripgrep.config;
+        GIT_CONFIG_GLOBAL = "${mkConfigDir ./etc/git}/config";
+        JJ_CONFIG = "${mkConfigDir ./etc/jj}/config.toml:~/.config/jj/config.toml";
+      };
+    in
+      name: orig: mkWrapper {
+        name = name;
+        pkg = orig;
+        # why not `envs`:
+        # JJ_CONFIG "~/.config/jj/config.toml" needs custom quote that should be expanded in runtime
+        scriptPrepend = (
+          pkgs.lib.strings.concatMapAttrsStringSep "" (k: v: "export ${k}=\"${v}\"\n") envs +
+          ''
+            # shellcheck disable=SC1090
+            [ -f ~/.profile ] && source ~/.profile
+          ''
+        );
+      };
+
+  in
 
 pkgs.buildEnv {
   name = "blahgeek-profile";
@@ -311,13 +334,13 @@ pkgs.buildEnv {
       # to make system prompt (which include pi package dir) short. see run.sh
       piPackageDir = "${pkgs.pi-coding-agent}/lib/node_modules/pi-monorepo";
     in [
-      (pkgs.writeShellApplication {
+      (wrapWithProfileLauncher "pi" (pkgs.writeShellApplication {
         name = "pi";
         runtimeInputs = deps;
         runtimeEnv = piRuntimeEnv;
         text = builtins.readFile ./etc/pi/run.sh;
-      })
-      (pkgs.writeShellApplication {
+      }))
+      (wrapWithProfileLauncher "pi-readonly" (pkgs.writeShellApplication {
         name = "pi-readonly";
         runtimeInputs = deps;
         runtimeEnv = piRuntimeEnv // {
@@ -333,7 +356,7 @@ pkgs.buildEnv {
           ];
         };
         text = builtins.readFile ./etc/pi/run.sh;
-      })
+      }))
     ]
   ) ++ [(
     # EMACS
@@ -398,27 +421,24 @@ pkgs.buildEnv {
         ) initElLines
       );
     in
-      epkgs.emacsWithPackages (_: initElPkgs)
+      mkWrapper {
+        name = "emacs";
+        pkg = epkgs.emacsWithPackages (_: initElPkgs);
+        envs = {
+          # for magit
+          GIT_CONFIG_GLOBAL = "${mkConfigDir ./etc/git}/config";
+        };
+      }
   )] ++ [
 
     (
       let
-        envs = {
-          RIPGREP_CONFIG_PATH = ./etc/ripgrep/ripgrep.config;
-          GIT_CONFIG_GLOBAL = "${mkConfigDir ./etc/git}/config";
-          # JJ_CONFIG should be set to "<this-config.toml>:~/.config/jj/config.toml"
-          # However this is not easy to define here due to quoting issues.
-          # Instead, it's appended in fish config
-          JJ_CONFIG = "${mkConfigDir ./etc/jj}/config.toml";
-        };
-        wrapped = pkgs.writeShellApplication {
-          name = "fish";
-          runtimeEnv = envs;
-          # other options that are not chosen:
-          # 1. override fishEnvPreInit: guarded by __fish_nixos_env_preinit_sourced once flag. So it does not work for subshell. Also for some reason the theme loading does not work here
-          # 2. write script to etc/fish/conf.d/user.fish: it only works after installing to ~/.nix-profile/. Running ./result/bin/fish directly does not work
-          text = ''exec ${pkgs.fish}/bin/fish -C "source ${mkConfigDir ./etc/fish}/config.fish" "$@"'';
-        };
+        # other options that are not chosen:
+        # 1. override fishEnvPreInit: guarded by __fish_nixos_env_preinit_sourced once flag. So it does not work for subshell. Also for some reason the theme loading does not work here
+        # 2. write script to etc/fish/conf.d/user.fish: it only works after installing to ~/.nix-profile/. Running ./result/bin/fish directly does not work
+        wrapped = wrapWithProfileLauncher "fish" (pkgs.writeShellScriptBin "fish" ''
+          exec ${pkgs.fish}/bin/fish -C "source ${mkConfigDir ./etc/fish}/config.fish" "$@"
+        '');
       in pkgs.symlinkJoin {
         name = "fish";
         paths = [ wrapped pkgs.fish ];
