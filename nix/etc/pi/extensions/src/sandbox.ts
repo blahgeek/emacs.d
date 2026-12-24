@@ -22,6 +22,14 @@
  * - `/sandbox ro <path>`  - allow read-only access to a file or directory
  * - `/sandbox clear`      - clear the allowlist
  * - `/sandbox restart`    - restart the sandbox SSH server
+ * - `/proxy list`         - list HTTP proxy rules, states and hit counts
+ * - `/proxy enable <name>` - enable a rule and persist it in the session
+ * - `/proxy clear`        - clear all manually enabled rules
+ *
+ * When sandbox-http-proxy.yaml and/or sandbox-http-proxy.local.yaml in the
+ * agent dir contain rules, each sandbox also gets an authenticated HTTP(S)
+ * MITM proxy. Its credentials and CA bundle are
+ * injected into the remote environment; direct network access is unchanged.
  *
  * CLI flags (repeatable, process-scoped, not persisted in the session):
  * - `--sandbox-rw <path>` / `--sandbox-rw=<path>`
@@ -54,11 +62,11 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { type Dirent, readlinkSync } from "node:fs";
-import { chmod, copyFile, mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
+import { readlinkSync } from "node:fs";
+import { chmod, copyFile, mkdtemp, rm, stat } from "node:fs/promises";
 import { type AddressInfo, createConnection, createServer } from "node:net";
 import { homedir } from "node:os";
-import { basename, dirname, resolve, sep, join } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import {
@@ -67,8 +75,20 @@ import {
 	type ExtensionContext,
 	createBashToolDefinition,
 	createLocalBashOperations,
+	getAgentDir,
 } from "@earendil-works/pi-coding-agent";
 import { Box, Text } from "@earendil-works/pi-tui";
+import {
+	type AllowEntry,
+	type AllowMode,
+	completePathArg,
+	parseSandboxFlags,
+	pathCovers,
+	resolveExistingPath,
+} from "./sandbox/allowlist.ts";
+import { loadProxyConfig } from "./sandbox/proxy-config.ts";
+import { SandboxProxyServer, type ProxyServerOptions } from "./sandbox/proxy-server.ts";
+import { normalizePath, shellQuote } from "./sandbox/utils.ts";
 
 // ---------------------------------------------------------------------------
 // Configuration (stateless, shared across instances)
@@ -92,13 +112,6 @@ const BWRAP_BASE_ARGS: string[] = [
 	"--tmpfs", "/home",
 	"--tmpfs", "/root",
 ];
-
-type AllowMode = "rw" | "ro";
-
-interface AllowEntry {
-	path: string; // absolute, normalized
-	mode: AllowMode;
-}
 
 // /etc/resolv.conf is usually a symlink (e.g. to /etc/systemd or a nix store
 // path); bind the real target so DNS works inside the sandbox. The link target
@@ -171,112 +184,17 @@ const DEFAULT_ALLOW_ENTRIES: AllowEntry[] = [
 const PROTECTED_SUBDIRS = [".jj"];
 
 const CUSTOM_TYPE = "sandbox-allowlist";
+const PROXY_CUSTOM_TYPE = "sandbox-proxy-enabled-rules";
+const PROXY_CONFIG_FILENAME = "sandbox-http-proxy.yaml";
+const PROXY_LOCAL_CONFIG_FILENAME = "sandbox-http-proxy.local.yaml";
+
+interface SandboxProxyOptions extends ProxyServerOptions {
+	onWarning: (message: string) => void;
+}
 
 // ---------------------------------------------------------------------------
 // Pure helpers (stateless)
 // ---------------------------------------------------------------------------
-
-function normalizePath(p: string, cwd: string): string {
-	let expanded = p.trim();
-	if (expanded === "~" || expanded.startsWith(`~${sep}`) || expanded.startsWith("~/")) {
-		expanded = homedir() + expanded.slice(1);
-	}
-	return resolve(cwd, expanded);
-}
-
-function shellQuote(s: string): string {
-	return "'" + s.replace(/'/g, "'\\''") + "'";
-}
-
-/** True if target equals entryPath or lives underneath it. */
-function pathCovers(entryPath: string, target: string): boolean {
-	return (
-		target === entryPath ||
-		target.startsWith(entryPath.endsWith(sep) ? entryPath : entryPath + sep)
-	);
-}
-
-/**
- * Resolve symlinks in p, even when (parts of) p do not exist yet, by
- * resolving the nearest existing ancestor and re-appending the remainder.
- *
- * The file tools run in the unsandboxed pi process, so the tool_call gate
- * must check the resolved path - otherwise a symlink inside an allowed
- * directory could point anywhere on the host filesystem.
- */
-async function resolveExistingPath(p: string): Promise<string> {
-	try {
-		return await realpath(p);
-	} catch {
-		const parent = dirname(p);
-		if (parent === p) return p;
-		return join(await resolveExistingPath(parent), basename(p));
-	}
-}
-
-/**
- * Collect all --sandbox-rw / --sandbox-ro occurrences from argv, in order.
- * Supports both `--flag value` and `--flag=value` forms; stops at `--`.
- * Needed because pi.getFlag() is last-wins for repeated flags (see the
- * flagEntries initialization in the extension factory).
- */
-function parseSandboxFlags(argv: string[]): AllowEntry[] {
-	const entries: AllowEntry[] = [];
-	for (let i = 0; i < argv.length; i++) {
-		const arg = argv[i];
-		if (arg === "--") break;
-		const match = arg.match(/^--sandbox-(rw|ro)(?:=(.*))?$/s);
-		if (!match) continue;
-		let value = match[2];
-		if (value === undefined) {
-			const next = argv[i + 1];
-			if (next !== undefined && !next.startsWith("-") && !next.startsWith("@")) {
-				value = next;
-				i++;
-			}
-		}
-		if (value !== undefined && value !== "") {
-			entries.push({ path: value, mode: match[1] as AllowMode });
-		}
-	}
-	return entries;
-}
-
-const MAX_COMPLETIONS = 100;
-
-/**
- * Complete a typed path prefix against the filesystem.
- *
- * The command argument is raw text (it never goes through a shell), so paths
- * containing spaces or other special characters are inserted verbatim - no
- * quoting or escaping is needed (or wanted). The typed directory prefix is
- * preserved in the results (e.g. "~/Doc" completes to "~/Documents/").
- */
-async function completePathArg(pathPrefix: string, cwd: string): Promise<string[]> {
-	const slashIdx = pathPrefix.lastIndexOf(sep);
-	const typedDir = slashIdx >= 0 ? pathPrefix.slice(0, slashIdx + 1) : "";
-	const base = slashIdx >= 0 ? pathPrefix.slice(slashIdx + 1) : pathPrefix;
-
-	const fsDir = typedDir === "" ? cwd : normalizePath(typedDir, cwd);
-
-	let entries: Dirent[];
-	try {
-		entries = await readdir(fsDir, { withFileTypes: true });
-	} catch {
-		return [];
-	}
-
-	// Like bash: dotfiles are only offered once the prefix starts with a dot.
-	const showHidden = base.startsWith(".");
-	return entries
-		.filter((e) => (showHidden || !e.name.startsWith(".")) && e.name.startsWith(base))
-		.sort(
-			(a, b) =>
-				Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name),
-		)
-		.slice(0, MAX_COMPLETIONS)
-		.map((e) => `${typedDir}${e.name}${e.isDirectory() ? sep : ""}`);
-}
 
 // ---------------------------------------------------------------------------
 // Sandboxed SSH server (dropbear inside bwrap)
@@ -326,10 +244,15 @@ class SSHServer {
 		private readonly proc: ChildProcess,
 		private readonly runtimeDir: string,
 		readonly port: number,
+		readonly proxy: SandboxProxyServer | null,
 	) {}
 
 	ready(): boolean {
 		return this.proc.exitCode === null && this.proc.signalCode === null;
+	}
+
+	applyProxyEnvironment(env: NodeJS.ProcessEnv): void {
+		if (this.proxy) Object.assign(env, this.proxy.getEnvironment());
 	}
 
 	async stop(): Promise<void> {
@@ -337,6 +260,7 @@ class SSHServer {
 			this.proc.kill();
 			await once(this.proc, "close");
 		}
+		await this.proxy?.stop().catch(() => {});
 		await rm(this.runtimeDir, { force: true, recursive: true });
 	}
 
@@ -412,10 +336,11 @@ class SSHServer {
 		return `exec ${sshCmd} << '${delim}'\n${payload}\n${delim}`;
 	}
 
-	static async create(entries: AllowEntry[], cwd: string): Promise<SSHServer> {
+	static async create(entries: AllowEntry[], cwd: string, proxyOptions?: SandboxProxyOptions): Promise<SSHServer> {
 		const bwrapArgs = await SSHServer.buildBwrapArgs(entries, cwd);
 		//  /pi-private is private to current process. see pi/run.sh
 		const runtimeDir = await mkdtemp("/pi-private/sandbox-dropbear-");
+		let proxy: SandboxProxyServer | null = null;
 		try {
 			// Throwaway keypair; the private key doubles as the server host key.
 			const hostKey = join(runtimeDir, HOSTKEY_FILENAME);
@@ -425,6 +350,14 @@ class SSHServer {
 			await copyFile(`${hostKey}.pub`, join(runtimeDir, "authorized_keys"));
 			await chmod(runtimeDir, 0o700);
 			await chmod(join(runtimeDir, "authorized_keys"), 0o600);
+
+			if (proxyOptions && proxyOptions.rules.length > 0) {
+				try {
+					proxy = await SandboxProxyServer.create(runtimeDir, proxyOptions);
+				} catch {
+					proxyOptions.onWarning("HTTP proxy failed to start; sandbox will continue without it");
+				}
+			}
 
 			const port = await findAvailablePort();
 			const proc = spawn(
@@ -463,7 +396,7 @@ class SSHServer {
 					);
 				}
 				if (await probePort(port)) {
-					return new SSHServer(proc, runtimeDir, port);
+					return new SSHServer(proc, runtimeDir, port, proxy);
 				}
 				await sleep(100);
 			}
@@ -472,6 +405,7 @@ class SSHServer {
 				`dropbear did not start listening within ${SERVER_START_TIMEOUT_MS}ms: ${stderrTail.trim()}`,
 			);
 		} catch (err) {
+			await proxy?.stop().catch(() => {});
 			await rm(runtimeDir, { force: true, recursive: true });
 			throw err;
 		}
@@ -514,11 +448,11 @@ class SandboxServerManager {
 	}
 
 	/** Restart the server with the given allowlist. Notifies the user either way. */
-	restart(entries: AllowEntry[], cwd: string, ctx: ExtensionContext, reason: string): Promise<void> {
+	restart(entries: AllowEntry[], cwd: string, ctx: ExtensionContext, reason: string, proxyOptions: SandboxProxyOptions): Promise<void> {
 		return this.enqueue(async () => {
 			await this.stopLocked();
 			try {
-				const server = await SSHServer.create(entries, cwd);
+				const server = await SSHServer.create(entries, cwd, proxyOptions);
 				this.server = server;
 				if (ctx.hasUI) {
 					ctx.ui.notify(
@@ -597,7 +531,9 @@ export async function buildSandboxedCommand(
 	const server = await serverManager.settled();
 	if (!server) return null;
 	const commandLine = Array.isArray(command) ? command.map(shellQuote).join(" ") : command;
-	return server.buildCommand(buildRemotePayload(commandLine, cwd, env));
+	const remoteEnv = { ...env };
+	server.applyProxyEnvironment(remoteEnv);
+	return server.buildCommand(buildRemotePayload(commandLine, cwd, remoteEnv));
 }
 
 // ---------------------------------------------------------------------------
@@ -611,6 +547,8 @@ export default function (pi: ExtensionAPI) {
 	// Session-scoped state. Lives in the factory closure so each extension
 	// instance gets its own copy even when pi reuses the cached module.
 	let allowlist: AllowEntry[] = [];
+	let manuallyEnabledProxyRules = new Set<string>();
+	let sandboxGeneration = 0;
 
 	const localCwd = process.cwd();
 
@@ -718,6 +656,15 @@ export default function (pi: ExtensionAPI) {
 		ctx.ui.setStatus("sandbox", `🔒 sandbox: ${rw} rw, ${ro} ro`);
 	}
 
+	function updateProxyStatus(ctx: ExtensionContext) {
+		if (!ctx.hasUI) return;
+		const stats = serverManager.server?.proxy?.getStats();
+		ctx.ui.setStatus(
+			"proxy",
+			stats ? `🌐 proxy: ${stats.enabledRules} rules, ${stats.matchedRequests} hits` : undefined,
+		);
+	}
+
 	/**
 	 * Persist the current allowlist into the session as a custom entry.
 	 * Custom entries do NOT participate in LLM context (unlike custom
@@ -725,6 +672,10 @@ export default function (pi: ExtensionAPI) {
 	 */
 	function persistAllowlist() {
 		pi.appendEntry(CUSTOM_TYPE, { allowlist: allowlist.map((e) => ({ ...e })) });
+	}
+
+	function persistProxyRules() {
+		pi.appendEntry(PROXY_CUSTOM_TYPE, { enabledRules: [...manuallyEnabledProxyRules] });
 	}
 
 	// Render persisted allowlist entries in the TUI chat transcript.
@@ -735,40 +686,82 @@ export default function (pi: ExtensionAPI) {
 		return box;
 	});
 
-	// -- Restore allowlist from session history --------------------------------
+	pi.registerEntryRenderer(PROXY_CUSTOM_TYPE, (entry, _options, theme) => {
+		const data = entry.data as { enabledRules?: unknown } | undefined;
+		const names = Array.isArray(data?.enabledRules)
+			? data.enabledRules.filter((name): name is string => typeof name === "string")
+			: [];
+		const box = new Box(1, 0, (text) => theme.bg("customMessageBg", text));
+		box.addChild(new Text(theme.fg("dim", `Manually enabled proxy rules: ${names.join(", ") || "none"}`)));
+		return box;
+	});
+
+	// -- Restore session state --------------------------------------------------
 
 	/** Rebuild in-memory state from the current branch's persisted entries. */
 	function restoreFromBranch(ctx: ExtensionContext) {
 		sessionCwd = ctx.cwd;
 		allowlist = [];
+		manuallyEnabledProxyRules = new Set();
 		for (const entry of ctx.sessionManager.getBranch()) {
 			if (entry.type !== "custom") continue;
-			const e = entry as { customType?: string; data?: { allowlist?: AllowEntry[] } };
-			if (e.customType !== CUSTOM_TYPE) continue;
-			const saved = e.data?.allowlist;
-			if (Array.isArray(saved)) {
-				allowlist = saved.filter(
-					(item) =>
-						item &&
-						typeof item.path === "string" &&
-						(item.mode === "rw" || item.mode === "ro"),
+			const e = entry as {
+				customType?: string;
+				data?: { allowlist?: AllowEntry[]; enabledRules?: unknown };
+			};
+			if (e.customType === CUSTOM_TYPE) {
+				const saved = e.data?.allowlist;
+				if (Array.isArray(saved)) {
+					allowlist = saved.filter(
+						(item) =>
+							item &&
+							typeof item.path === "string" &&
+							(item.mode === "rw" || item.mode === "ro"),
+					);
+				}
+			} else if (e.customType === PROXY_CUSTOM_TYPE && Array.isArray(e.data?.enabledRules)) {
+				manuallyEnabledProxyRules = new Set(
+					e.data.enabledRules.filter((name): name is string => typeof name === "string"),
 				);
 			}
 		}
 		updateStatus(ctx);
+		updateProxyStatus(ctx);
+	}
+
+	async function restartSandbox(ctx: ExtensionContext, reason: string) {
+		const generation = ++sandboxGeneration;
+		const agentDir = getAgentDir();
+		const config = await loadProxyConfig([
+			join(agentDir, PROXY_CONFIG_FILENAME),
+			join(agentDir, PROXY_LOCAL_CONFIG_FILENAME),
+		]);
+		if (config.warning && ctx.hasUI) ctx.ui.notify(config.warning, "warning");
+		await serverManager.restart(effectiveAllowlist(), sessionCwd, ctx, reason, {
+			rules: config.rules,
+			manuallyEnabled: manuallyEnabledProxyRules,
+			onStatsChanged: () => {
+				if (generation === sandboxGeneration) updateProxyStatus(ctx);
+			},
+			onWarning: (message) => {
+				if (generation === sandboxGeneration && ctx.hasUI) ctx.ui.notify(message, "warning");
+			},
+		});
+		updateProxyStatus(ctx);
 	}
 
 	// The server restarts on every session start / tree navigation, resetting
 	// all sandbox state (mounts, background processes, ...).
 	pi.on("session_start", async (_event, ctx) => {
 		restoreFromBranch(ctx);
-		await serverManager.restart(effectiveAllowlist(), sessionCwd, ctx, "session started");
+		await restartSandbox(ctx, "session started");
 	});
 	pi.on("session_tree", async (_event, ctx) => {
 		restoreFromBranch(ctx);
-		await serverManager.restart(effectiveAllowlist(), sessionCwd, ctx, "session branch changed");
+		await restartSandbox(ctx, "session branch changed");
 	});
 	pi.on("session_shutdown", async () => {
+		sandboxGeneration++;
 		await serverManager.stop();
 	});
 
@@ -854,12 +847,12 @@ export default function (pi: ExtensionAPI) {
 				persistAllowlist();
 				updateStatus(ctx);
 				ctx.ui.notify("Sandbox allowlist cleared", "info");
-				await serverManager.restart(effectiveAllowlist(), sessionCwd, ctx, "allowlist updated");
+				await restartSandbox(ctx, "allowlist updated");
 				return;
 			}
 
 			if (trimmed === "restart") {
-				await serverManager.restart(effectiveAllowlist(), sessionCwd, ctx, "manual restart");
+				await restartSandbox(ctx, "manual restart");
 				return;
 			}
 
@@ -876,7 +869,79 @@ export default function (pi: ExtensionAPI) {
 			persistAllowlist();
 			updateStatus(ctx);
 			ctx.ui.notify(`Sandbox: added ${mode} ${target}`, "info");
-			await serverManager.restart(effectiveAllowlist(), sessionCwd, ctx, "allowlist updated");
+			await restartSandbox(ctx, "allowlist updated");
+		},
+	});
+
+	// -- /proxy command ---------------------------------------------------------
+
+	pi.registerCommand("proxy", {
+		description: "Manage HTTP proxy rules: /proxy [list | enable <name> | clear]",
+		getArgumentCompletions: async (prefix) => {
+			if (!/\s/.test(prefix)) {
+				const subs = ["list", "enable", "clear"].filter((sub) => sub.startsWith(prefix));
+				return subs.length > 0 ? subs.map((sub) => ({ value: sub, label: sub })) : null;
+			}
+			const match = prefix.match(/^enable\s+(\S*)$/);
+			if (!match) return null;
+			const server = await serverManager.settled();
+			if (!server?.proxy) return null;
+			return server.proxy.getRuleStatuses()
+				.filter((rule) => !rule.enabled && rule.name.startsWith(match[1]))
+				.map((rule) => ({ value: `enable ${rule.name}`, label: rule.name }));
+		},
+		handler: async (args, ctx) => {
+			const trimmed = args.trim();
+			const server = await serverManager.settled();
+			const proxy = server?.proxy;
+
+			if (!trimmed || trimmed === "list") {
+				if (!proxy) {
+					ctx.ui.notify("HTTP proxy is not active; check the configuration warning above", "warning");
+					return;
+				}
+				const lines = proxy.getRuleStatuses().map((rule) => {
+					const state = rule.enabled ? `enabled (${rule.enabledBy})` : "disabled";
+					const methods = rule.methods ? ` method=${rule.methods.join(",")}` : "";
+					return `${rule.enabled ? "✓" : "✗"} ${rule.name}  ${state}  ${rule.hits} hits\n  host=${rule.hostPattern}${methods}`;
+				});
+				ctx.ui.notify(lines.join("\n") || "No proxy rules configured", "info");
+				return;
+			}
+
+			if (trimmed === "clear") {
+				proxy?.clearManualRules();
+				manuallyEnabledProxyRules.clear();
+				persistProxyRules();
+				updateProxyStatus(ctx);
+				ctx.ui.notify("Manually enabled proxy rules cleared", "info");
+				return;
+			}
+
+			const match = trimmed.match(/^enable\s+(\S+)$/);
+			if (!match) {
+				ctx.ui.notify("Usage: /proxy [list | enable <name> | clear]", "error");
+				return;
+			}
+			if (!proxy) {
+				ctx.ui.notify("HTTP proxy is not active; check the configuration warning above", "error");
+				return;
+			}
+
+			const result = proxy.enableRule(match[1]);
+			if (result === "not-found") {
+				ctx.ui.notify(`Unknown proxy rule: ${match[1]}`, "error");
+				return;
+			}
+			if (result === "already-enabled") {
+				ctx.ui.notify(`Proxy rule already enabled: ${match[1]}`, "info");
+				return;
+			}
+
+			manuallyEnabledProxyRules.add(match[1]);
+			persistProxyRules();
+			updateProxyStatus(ctx);
+			ctx.ui.notify(`Proxy rule enabled: ${match[1]}`, "info");
 		},
 	});
 }

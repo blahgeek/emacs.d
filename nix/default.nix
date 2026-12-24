@@ -452,6 +452,7 @@ pkgs.buildEnv {
     pkgs.bubblewrap
     (pkgs.busybox.override { enableAppletSymlinks = false; })
     pkgs.cargo-sweep
+    pkgs.cacert
     pkgs.chafa
     pkgs.clang-tools
     pkgs.coreutils
