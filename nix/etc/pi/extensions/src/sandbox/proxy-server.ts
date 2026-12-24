@@ -11,6 +11,9 @@ const SANDBOX_BUNDLE_PATH = "/.dropbear/proxy-ca-bundle.crt";
 const SYSTEM_BUNDLE_PATH = join(homedir(), ".nix-profile/etc/ssl/certs/ca-bundle.crt");
 const AUTH_CHALLENGE = 'Basic realm="pi-sandbox"';
 
+// http-mitm-proxy would print some debug log. suppress it globally.
+console.debug = () => {};
+
 export interface ProxyServerOptions {
 	rules: CompiledProxyRule[];
 	manuallyEnabled: ReadonlySet<string>;
