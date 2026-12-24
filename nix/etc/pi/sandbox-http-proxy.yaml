@@ -2,7 +2,7 @@ rules:
   - name: hello-world
     default_enable: true
     host: httpbin.org
-    path_regex: "/headers"
+    method_path_regex: "(GET|HEAD) /headers"
     add_header:
       X-Custom-Info: "This request is proxied by pi-sandbox"
 
@@ -10,10 +10,9 @@ rules:
   - name: github-code-pull
     default_enable: true
     host: github.com
-    method: [GET, POST]
-    path_regex:
-      - "/[^/]+/[^/]+/info/refs"
-      - "/[^/]+/[^/]+/git-upload-pack"
+    method_path_regex:
+      - "GET /[^/]+/[^/]+/info/refs"
+      - "POST /[^/]+/[^/]+/git-upload-pack"
     add_header:
       Authorization: 'Basic $(echo -n "x-access-token:${GH_TOKEN}" | base64 -w 0)'
 
@@ -22,17 +21,16 @@ rules:
   - name: github-code-push
     default_enable: false
     host: github.com
-    method: [GET, POST]
-    path_regex:
-      - "/[^/]+/[^/]+/info/refs"
-      - "/[^/]+/[^/]+/git-receive-pack"
+    method_path_regex:
+      - "GET /[^/]+/[^/]+/info/refs"
+      - "POST /[^/]+/[^/]+/git-receive-pack"
     add_header:
       Authorization: 'Basic $(echo -n "x-access-token:${GH_TOKEN}" | base64 -w 0)'
 
   - name: github-api-read
     default_enable: true
     host: api.github.com
-    method: [GET, HEAD]
+    method_path_regex: ["GET /.*", "HEAD /.*"]
     add_header:
       Authorization: "Bearer ${GH_TOKEN}"
 

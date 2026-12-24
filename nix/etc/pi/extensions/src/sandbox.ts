@@ -910,8 +910,8 @@ export default function (pi: ExtensionAPI) {
 				}
 				const lines = proxy.getRuleStatuses().map((rule) => {
 					const state = rule.enabled ? `enabled (${rule.enabledBy})` : "disabled";
-					const methods = rule.methods ? ` method=${rule.methods.join(",")}` : "";
-					return `${rule.enabled ? "✓" : "✗"} ${rule.name}  ${state}  ${rule.hits} hits\n  host=${rule.hostPattern}${methods}`;
+					const methodPaths = rule.methodPathPatterns ? ` method_path_regex=${rule.methodPathPatterns.join(",")}` : "";
+					return `${rule.enabled ? "✓" : "✗"} ${rule.name}  ${state}  ${rule.hits} hits\n  host=${rule.hostPattern}${methodPaths}`;
 				});
 				ctx.ui.notify(lines.join("\n") || "No proxy rules configured", "info");
 				return;

@@ -78,20 +78,18 @@ rules:
   - name: default-get
     default_enable: true
     host: 127.0.0.1
-    method: GET
-    path_regex: /default
+    method_path_regex: "GET /default"
     add_header:
       Authorization: Bearer default
   - name: manual-post
     host: 127.0.0.1
-    method: POST
-    path_regex: /manual
+    method_path_regex: "POST /manual"
     add_header:
       Authorization: Bearer manual
       x-api-key: new-value
   - name: later-rule
     host: 127.0.0.1
-    path_regex: /manual
+    method_path_regex: ".* /manual"
     add_header:
       x-later: must-not-appear
 `);

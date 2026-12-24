@@ -10,10 +10,9 @@
  * rules:
  *   - name: github-readonly       # no whitespace; duplicates are allowed
  *     default_enable: true        # optional, defaults to false
- *     host: api.github.com        # required hostname glob, e.g. *.github.com
- *     method: [GET, HEAD]         # optional string or string array
- *     path_regex:                 # optional string or string array; full path match
- *       - /repos/xxx/yyy          # query strings are not part of the match
+ *     host: api.github.com        # hostname glob or array of globs
+ *     method_path_regex:          # optional string or array; full METHOD + path match
+ *       - "GET /repos/xxx/yyy"   # query strings are not part of the match
  *     add_header:                 # headers to add or replace case-insensitively
  *       Authorization: "Bearer ${XXX_TOKEN}"
  *
@@ -33,9 +32,8 @@ export interface CompiledProxyRule {
 	name: string;
 	defaultEnable: boolean;
 	hostPattern: string;
-	hostMatcher: Minimatch;
-	methods?: ReadonlySet<string>;
-	pathRegexes?: readonly RegExp[];
+	hostMatchers: readonly Minimatch[];
+	methodPathRegexes?: readonly RegExp[];
 	addHeaders: Readonly<Record<string, string>>;
 }
 
@@ -58,25 +56,26 @@ function optionalStringArray(value: unknown, field: string): string[] | undefine
 }
 
 function substituteEnvironment(value: string, env: NodeJS.ProcessEnv): string {
-	const expanded = value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_match, name: string) => env[name] ?? "");
-	if (!expanded.includes("$(")) return expanded;
-	return execFileSync("bash", ["-c", `printf '%s' "${expanded}"`], {
-		env,
-		encoding: "utf8",
-		timeout: 5000,
-		maxBuffer: 1024 * 1024,
-	});
+	if (value.includes("$(")) {
+		return execFileSync("bash", ["-c", `printf '%s' "${value}"`], {
+			env,
+			encoding: "utf8",
+			timeout: 5000,
+			maxBuffer: 1024 * 1024,
+		});
+	}
+	return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_match, name: string) => env[name] ?? "");
 }
 
 function parseRule(value: unknown, index: number, env: NodeJS.ProcessEnv): CompiledProxyRule {
 	if (!isRecord(value)) throw new Error(`rules[${index}] must be an object`);
 	const name = value.name;
-	const hostPattern = value.host;
+	const hostPatterns = optionalStringArray(value.host, "host")!;
 	if (typeof name !== "string" || !/^\S+$/.test(name)) {
 		throw new Error(`rules[${index}].name must be a non-empty string without whitespace`);
 	}
-	if (typeof hostPattern !== "string" || hostPattern.length === 0 || /[/?#]/.test(hostPattern)) {
-		throw new Error(`${name}: host must be a hostname glob`);
+	if (hostPatterns.some((pattern) => /[/?#]/.test(pattern))) {
+		throw new Error(`${name}: host must contain hostname globs`);
 	}
 	if (value.default_enable !== undefined && typeof value.default_enable !== "boolean") {
 		throw new Error(`${name}: default_enable must be a boolean`);
@@ -85,9 +84,8 @@ function parseRule(value: unknown, index: number, env: NodeJS.ProcessEnv): Compi
 		throw new Error(`${name}: add_header must contain string values`);
 	}
 
-	const methods = optionalStringArray(value.method, "method")?.map((method) => method.toUpperCase());
-	const pathPatterns = optionalStringArray(value.path_regex, "path_regex");
-	const pathRegexes = pathPatterns?.map((pattern) => new RegExp(`^(?:${pattern})$`));
+	const methodPathPatterns = optionalStringArray(value.method_path_regex, "method_path_regex");
+	const methodPathRegexes = methodPathPatterns?.map((pattern) => new RegExp(`^(?:${pattern})$`));
 	const headers = Object.fromEntries(
 		Object.entries(value.add_header).map(([header, headerValue]) => {
 			const expandedValue = substituteEnvironment(headerValue as string, env);
@@ -101,10 +99,9 @@ function parseRule(value: unknown, index: number, env: NodeJS.ProcessEnv): Compi
 	return {
 		name,
 		defaultEnable: value.default_enable === true,
-		hostPattern,
-		hostMatcher: new Minimatch(hostPattern, { nocase: true }),
-		methods: methods ? new Set(methods) : undefined,
-		pathRegexes,
+		hostPattern: hostPatterns.join(","),
+		hostMatchers: hostPatterns.map((pattern) => new Minimatch(pattern, { nocase: true })),
+		methodPathRegexes,
 		addHeaders: headers,
 	};
 }
@@ -149,8 +146,8 @@ export interface ProxyRequestParts {
 }
 
 export function proxyRuleMatches(rule: CompiledProxyRule, request: ProxyRequestParts): boolean {
-	if (!rule.hostMatcher.match(request.hostname)) return false;
-	if (rule.methods && !rule.methods.has(request.method.toUpperCase())) return false;
-	if (rule.pathRegexes && !rule.pathRegexes.some((regex) => regex.test(request.pathname))) return false;
+	if (!rule.hostMatchers.some((matcher) => matcher.match(request.hostname))) return false;
+	const methodPath = `${request.method.toUpperCase()} ${request.pathname}`;
+	if (rule.methodPathRegexes && !rule.methodPathRegexes.some((regex) => regex.test(methodPath))) return false;
 	return true;
 }

@@ -31,7 +31,7 @@ export interface ProxyStats {
 export interface ProxyRuleStatus {
 	name: string;
 	hostPattern: string;
-	methods?: readonly string[];
+	methodPathPatterns?: readonly string[];
 	enabled: boolean;
 	enabledBy?: "default" | "manual";
 	hits: number;
@@ -104,7 +104,7 @@ export class SandboxProxyServer {
 			return {
 				name: rule.name,
 				hostPattern: rule.hostPattern,
-				methods: rule.methods ? [...rule.methods] : undefined,
+				methodPathPatterns: rule.methodPathRegexes?.map((regex) => regex.source),
 				enabled: enabledBy !== undefined,
 				enabledBy,
 				hits: this.hitCounts.get(rule.name) ?? 0,

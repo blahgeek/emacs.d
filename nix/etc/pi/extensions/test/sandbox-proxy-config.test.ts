@@ -10,10 +10,9 @@ rules:
   - name: github-readonly
     default_enable: true
     host: api.github.com
-    method: [GET, HEAD]
-    path_regex:
-      - /repos/xxx/yyy
-      - /repos/xxx/zzz
+    method_path_regex:
+      - "(?:GET|HEAD) /repos/xxx/yyy"
+      - "(?:GET|HEAD) /repos/xxx/zzz"
     add_header:
       Authorization: Bearer test
   - name: gitlab-readwrite
@@ -26,8 +25,8 @@ test("parses defaults and normalizes scalar/array matchers", () => {
 	assert.equal(rules.length, 2);
 	assert.equal(rules[0].defaultEnable, true);
 	assert.equal(rules[1].defaultEnable, false);
-	assert.deepEqual([...rules[0].methods!], ["GET", "HEAD"]);
-	assert.equal(rules[0].pathRegexes!.length, 2);
+	assert.equal(rules[0].methodPathRegexes!.length, 2);
+	assert.match(rules[0].methodPathRegexes![0].source, /GET\|HEAD/);
 });
 
 test("matches host, method and full path, ignoring query", () => {
@@ -54,6 +53,31 @@ test("matches host, method and full path, ignoring query", () => {
 	assert.equal(proxyRuleMatches(rules[1], {
 		method: "GET",
 		hostname: "gitlab.internal.example",
+		pathname: "/",
+	}), false);
+});
+
+test("matches any host glob in a host array", () => {
+	const [rule] = parseProxyConfig(`
+rules:
+  - name: multi-host
+    host: ["*.github.com", "gitlab.internal.example"]
+    add_header: {}
+`);
+	assert.equal(rule.hostPattern, "*.github.com,gitlab.internal.example");
+	assert.equal(proxyRuleMatches(rule, {
+		method: "GET",
+		hostname: "api.github.com",
+		pathname: "/",
+	}), true);
+	assert.equal(proxyRuleMatches(rule, {
+		method: "GET",
+		hostname: "gitlab.internal.example",
+		pathname: "/",
+	}), true);
+	assert.equal(proxyRuleMatches(rule, {
+		method: "GET",
+		hostname: "example.com",
 		pathname: "/",
 	}), false);
 });
@@ -161,7 +185,7 @@ test("rejects invalid structure and bad regular expressions", () => {
 rules:
   - name: bad-regex
     host: example.com
-    path_regex: "["
+    method_path_regex: "GET ["
     add_header: {}
 `));
 });
