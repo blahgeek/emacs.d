@@ -80,6 +80,18 @@ rules:
 	assert.equal(rule.addHeaders.Authorization, "Bearer first-token");
 });
 
+test("evaluates trusted bash command substitutions in header values", () => {
+	const [rule] = parseProxyConfig(`
+rules:
+  - name: shell-test
+    host: github.com
+    add_header:
+      Authorization: 'Basic $(echo -n "x-access-token:\${GH_TOKEN}" | base64)'
+`, { GH_TOKEN: "test-token" });
+	const expected = Buffer.from("x-access-token:test-token").toString("base64");
+	assert.equal(rule.addHeaders.Authorization, `Basic ${expected}`);
+});
+
 test("rejects header environment values containing newlines", () => {
 	assert.throws(() => parseProxyConfig(`
 rules:

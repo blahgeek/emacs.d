@@ -1,0 +1,43 @@
+rules:
+  - name: hello-world
+    default_enable: true
+    host: httpbin.org
+    path_regex: "/headers"
+    add_header:
+      X-Custom-Info: "This request is proxied by pi-sandbox"
+
+  # Git smart HTTP fetch/pull: GET info/refs and POST git-upload-pack.
+  - name: github-code-pull
+    default_enable: true
+    host: github.com
+    method: [GET, POST]
+    path_regex:
+      - "/[^/]+/[^/]+/info/refs"
+      - "/[^/]+/[^/]+/git-upload-pack"
+    add_header:
+      Authorization: 'Basic $(echo -n "x-access-token:${GH_TOKEN}" | base64 -w 0)'
+
+  # Git smart HTTP push. The info/refs request may match github-code-pull
+  # first, but both rules inject the same credentials.
+  - name: github-code-push
+    default_enable: false
+    host: github.com
+    method: [GET, POST]
+    path_regex:
+      - "/[^/]+/[^/]+/info/refs"
+      - "/[^/]+/[^/]+/git-receive-pack"
+    add_header:
+      Authorization: 'Basic $(echo -n "x-access-token:${GH_TOKEN}" | base64 -w 0)'
+
+  - name: github-api-read
+    default_enable: true
+    host: api.github.com
+    method: [GET, HEAD]
+    add_header:
+      Authorization: "Bearer ${GH_TOKEN}"
+
+  - name: github-api-rw
+    default_enable: false
+    host: api.github.com
+    add_header:
+      Authorization: "Bearer ${GH_TOKEN}"

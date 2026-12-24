@@ -290,6 +290,7 @@ pkgs.buildEnv {
         { name = "extensions"; path = piExtensions; }
         { name = "keybindings.json"; path = ./etc/pi/keybindings.json; }
         { name = "mcp.json"; path = ./etc/pi/mcp.json; }
+        { name = "sandbox-http-proxy.yaml"; path = ./etc/pi/sandbox-http-proxy.yaml; }
       ];
       piRuntimeEnv = {
         PI_PACKAGE_DIR = piPackageDir;

@@ -487,8 +487,15 @@ const serverManager: SandboxServerManager = ((
 	globalThis as Record<symbol, SandboxServerManager | undefined>
 )[SERVER_STATE_KEY] ??= new SandboxServerManager());
 
-/** Variables that must not be forwarded to the remote shell. */
-const SKIPPED_ENV_VARS = new Set(["PWD", "OLDPWD", "SHLVL", "_", "EDITOR", "INSIDE_EMACS"]);
+const OVERRIDE_ENV_VARS: Record<string, string | undefined> = {
+	PWD: undefined,
+	OLDPWD: undefined,
+	SHLVL: undefined,
+	EDITOR: undefined,
+	INSIDE_EMACS: undefined,
+
+	GH_TOKEN: 'github_pat_dummy',
+};
 
 /**
  * Script interpreted by the remote login shell for each command: set the
@@ -497,9 +504,10 @@ const SKIPPED_ENV_VARS = new Set(["PWD", "OLDPWD", "SHLVL", "_", "EDITOR", "INSI
  */
 function buildRemotePayload(command: string, cwd: string, env: NodeJS.ProcessEnv): string {
 	const lines: string[] = [];
-	for (const [key, value] of Object.entries(env)) {
+	for (let [key, value] of Object.entries(env)) {
+		if (Object.hasOwn(OVERRIDE_ENV_VARS, key)) value = OVERRIDE_ENV_VARS[key];
 		if (value === undefined) continue;
-		if (SKIPPED_ENV_VARS.has(key) || key.startsWith("BASH_FUNC_")) continue;
+		if (key.startsWith("BASH_FUNC_")) continue;
 		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
 		lines.push(`export ${key}=${shellQuote(value)}`);
 	}

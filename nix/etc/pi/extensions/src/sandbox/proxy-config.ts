@@ -20,9 +20,11 @@
  * Enabled rules are evaluated in configuration order and the first match wins.
  * Unmatched requests pass through unchanged. ${VAR_NAME} in header values is
  * expanded once while loading the file; missing variables become empty strings
- * and expansion is not recursive.
+ * and expansion is not recursive. Values containing $(...) are then evaluated
+ * by bash. Command execution is synchronous and YAML files are fully trusted.
  */
 
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { Minimatch } from "minimatch";
 import { parse as parseYaml } from "yaml";
@@ -56,7 +58,14 @@ function optionalStringArray(value: unknown, field: string): string[] | undefine
 }
 
 function substituteEnvironment(value: string, env: NodeJS.ProcessEnv): string {
-	return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_match, name: string) => env[name] ?? "");
+	const expanded = value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_match, name: string) => env[name] ?? "");
+	if (!expanded.includes("$(")) return expanded;
+	return execFileSync("bash", ["-c", `printf '%s' "${expanded}"`], {
+		env,
+		encoding: "utf8",
+		timeout: 5000,
+		maxBuffer: 1024 * 1024,
+	});
 }
 
 function parseRule(value: unknown, index: number, env: NodeJS.ProcessEnv): CompiledProxyRule {
