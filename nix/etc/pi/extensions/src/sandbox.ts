@@ -494,7 +494,7 @@ const OVERRIDE_ENV_VARS: Record<string, string | undefined> = {
 	EDITOR: undefined,
 	INSIDE_EMACS: undefined,
 
-	GH_TOKEN: 'github_pat_dummy',
+	GH_TOKEN: 'github_pat_aicoof5fohCi4phu2aeg7yooteeXaexu',  // it's actually dummy
 };
 
 /**

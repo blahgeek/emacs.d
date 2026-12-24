@@ -1,0 +1,28 @@
+diff --git a/node_modules/http-mitm-proxy/dist/lib/ca.js b/node_modules/http-mitm-proxy/dist/lib/ca.js
+index be9bc92..fd6f653 100644
+--- a/node_modules/http-mitm-proxy/dist/lib/ca.js
++++ b/node_modules/http-mitm-proxy/dist/lib/ca.js
+@@ -159,7 +159,8 @@ class CA {
+         for (let i = 0; i < 4; i++) {
+             sn += `00000000${Math.floor(Math.random() * 256 ** 4).toString(16)}`.slice(-8);
+         }
+-        return sn;
++        // DER INTEGER is signed; add a leading zero when needed to keep it positive.
++        return /^[89a-f]/.test(sn) ? `00${sn}` : sn;
+     }
+     getPem() {
+         return pki.certificateToPem(this.CAcert);
+diff --git a/node_modules/http-mitm-proxy/lib/ca.ts b/node_modules/http-mitm-proxy/lib/ca.ts
+index 2663b1e..5692de4 100644
+--- a/node_modules/http-mitm-proxy/lib/ca.ts
++++ b/node_modules/http-mitm-proxy/lib/ca.ts
+@@ -171,7 +171,8 @@ export class CA {
+         16
+       )}`.slice(-8);
+     }
+-    return sn;
++    // DER INTEGER is signed; add a leading zero when needed to keep it positive.
++    return /^[89a-f]/.test(sn) ? `00${sn}` : sn;
+   }
+ 
+   getPem() {

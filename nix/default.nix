@@ -260,7 +260,7 @@ pkgs.buildEnv {
         pname = "pi-agent-extensions";
         version = "0.0.0";
         src = piExtensionsSource;
-        npmDepsHash = "sha256-ua/37IPH+m/Z9CMeOY3b50kwwuhzLc3rZl4T31TspH4=";
+        npmDepsHash = "sha256-MRU2E18hxgGJRQeMqpAuBwoOkWcFX6+9z0binszbvlk=";
         dontNpmBuild = true;
         doCheck = true;
         npmInstallFlags = [ "--ignore-scripts" "--omit=peer" ];
