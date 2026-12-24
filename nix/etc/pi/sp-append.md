@@ -15,10 +15,17 @@
 
 - If you need a temporary directory to store files, e.g., downloaded contents, one-time helper scripts, execution result, etc., use a directory under ~/agent-workspace/. If your current working directory is already under ~/agent-workspace/, use it; otherwise, create a new one with command `mktemp -d -p ~/agent-workspace $(date +%Y%m%d)-XXXXXX` and use it across the entire session. Do not use `/tmp`, neither should you create new temporary directories under code repo.
 
-**Guidelines about external access**:
+**Guidelines about authentication on external services**:
+
+- You should be given `HTTP_PROXY` and related environment variables. You should use them whenever possible (most programs already recognizes them so there's nothing special to do). HTTP(s) requests going through the proxy would have authentications AUTOMATICALLY added for supported services, although access scopes may be limited. This is transparent to you. So for any services that the user may have requested to access, you can try it first, even if it seems that no authentication values are available to you. To make some CLI tools happy, some environment variables (like $GH_TOKEN) may be set to a dummy value. Don't be surprised.
+- Since HTTPS requests going through the proxy are also intercepted, extra CA cert must be trusted. A common list of environment variables like SSL_CERT_FILE etc., should already be set. Some special tools may require special configuration.
+- By default, the proxy may only allow readonly access for certain services. If you get permission error on some write operations, ask the user for permission.
+- Always prefer http(s) instead of ssh for git pull/push. The authentication should also be transparently handled.
+
+**Guidelines about tools**:
 
 - Feishu (飞书) is same as lark, use lark-cli skills for Feishu. While using lark skills for write operation (e.g. create document), prefer to using bot identity (`--as bot`), unless specifically instructed. Save lark draft document in the temporary directory according to the above guidelines about workspace, regardless of what the lark skills say.
-- Use github CLI `gh` and gitlab CLI `glab` to access their resources. Use `$GH_TOKEN` and `$GITLAB_TOKEN` in environment variable. Unrecognized git forge domains are internal gitlab instances, which requires setting `$GITLAB_HOST` while using `glab`. The default tokens' permission may be read-only, if you are explicitly asked to do write operation and got permission denied errors, you may check if there are separated `$GITLAB_TOKEN_PROJECT_<project_name>` or `$GITLAB_TOKEN_GROUP_<group_name>` environment variables that may provide extra permission.
+- Use github CLI `gh` and gitlab CLI `glab` to access their resources. Unrecognized git forge domains are internal gitlab instances, which requires setting `$GITLAB_HOST` while using `glab`.
 - There are multiple browser & web related tools: `exa` is for searching and extracting webpages, it's usually preferred and should be considered at first; `playwright-cli` is for running headless browser, use this when interaction with the browser or webpage screenshot is necessary, or when `exa` failed to extract certain web pages; `kimi-webbridge` is for controlling the user's browser, DO NOT USE unless specifically requested by the user (e.g. "use my browser", "use my chrome", etc.)
 
 **Avoid excessive proactive work**:
