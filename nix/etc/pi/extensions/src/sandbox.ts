@@ -500,9 +500,6 @@ function buildRemotePayload(command: string, cwd: string, env: NodeJS.ProcessEnv
 	const lines: string[] = [];
 	for (let [key, value] of Object.entries(env)) {
 		if (value === undefined) continue;
-		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
-		if (!ENVVAR_WHITELIST_RE.test(key)) continue;
-
 		lines.push(`export ${key}=${shellQuote(value)}`);
 	}
 	lines.push(`[ -f ~/.profile.agents ] && source ~/.profile.agents`);
@@ -534,7 +531,9 @@ export async function buildSandboxedCommand(
 	const server = await serverManager.settled();
 	if (!server) return null;
 	const commandLine = Array.isArray(command) ? command.map(shellQuote).join(" ") : command;
-	const remoteEnv = { ...env };
+	const remoteEnv = Object.fromEntries(
+		Object.entries(env).filter(([k, v]) => ENVVAR_WHITELIST_RE.test(k) && v !== undefined)
+	);
 	server.applyProxyEnvironment(remoteEnv);
 	return server.buildCommand(buildRemotePayload(commandLine, cwd, remoteEnv));
 }

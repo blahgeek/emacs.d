@@ -29,9 +29,6 @@ if [[ -v PI_REQUIRED_APIKEYS ]]; then
     unset PI_REQUIRED_APIKEYS
 fi
 
-# shellcheck disable=SC1090
-[ -f ~/.profile.agents ] && source ~/.profile.agents
-
 _local_config_dirs=(sessions)
 _local_config_jsons=(auth.json settings.json trust.json mcp-auth.json sandbox-http-proxy.local.yaml)
 for x in "${_local_config_dirs[@]}"; do
