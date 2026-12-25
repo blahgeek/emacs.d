@@ -227,6 +227,7 @@ interface TaskSpec {
 interface ModelInfo {
 	provider: string | undefined;
 	id: string | undefined;
+	apiKey: string | undefined;
 }
 
 async function runSingleAgent(
@@ -239,6 +240,7 @@ async function runSingleAgent(
 	const args: string[] = ["--mode", "json", "-p", "--no-session"];
 	if (modelInfo.provider) args.push("--provider", modelInfo.provider);
 	if (modelInfo.id) args.push("--model", modelInfo.id);
+	if (modelInfo.apiKey) args.push("--api-key", modelInfo.apiKey);
 	if (spec.readonly) args.push("--tools", READONLY_TOOLS);
 	args.push(spec.prompt);
 
@@ -392,7 +394,15 @@ export default function (pi: ExtensionAPI) {
 		parameters: SubagentParams,
 
 		async execute(_toolCallId, params, signal, onUpdate, ctx) {
-			const modelInfo: ModelInfo = { provider: ctx.model?.provider, id: ctx.model?.id };
+			const auth = ctx.model ? await ctx.modelRegistry.getApiKeyAndHeaders(ctx.model) : undefined;
+			if (auth && !auth.ok) {
+				throw new Error(`Failed to resolve credentials for subagent: ${auth.error}`);
+			}
+			const modelInfo: ModelInfo = {
+				provider: ctx.model?.provider,
+				id: ctx.model?.id,
+				apiKey: auth?.ok ? auth.apiKey : undefined,
+			};
 
 			const spec: TaskSpec = {
 				name: params.name.trim() || "subagent",

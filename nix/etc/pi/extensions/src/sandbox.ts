@@ -490,6 +490,10 @@ const serverManager: SandboxServerManager = ((
 
 
 const ENVVAR_WHITELIST_RE: RegExp = /^(TERM|GIT_CONFIG|NIX_|PI_|HOME|USER|PATH)/;
+// Non-secret bootstrap configuration needed by stealth-provider.ts in subagent
+// processes. Its API key is deliberately not forwarded; subagent.ts resolves
+// the active model's credential and passes it via --api-key instead.
+const ENVVAR_WHITELIST = new Set(["STEALTH_INTERNAL_MODEL_HOST"]);
 
 /**
  * Script interpreted by the remote login shell for each command: set the
@@ -532,7 +536,9 @@ export async function buildSandboxedCommand(
 	if (!server) return null;
 	const commandLine = Array.isArray(command) ? command.map(shellQuote).join(" ") : command;
 	const remoteEnv = Object.fromEntries(
-		Object.entries(env).filter(([k, v]) => ENVVAR_WHITELIST_RE.test(k) && v !== undefined)
+		Object.entries(env).filter(
+			([k, v]) => (ENVVAR_WHITELIST_RE.test(k) || ENVVAR_WHITELIST.has(k)) && v !== undefined,
+		)
 	);
 	server.applyProxyEnvironment(remoteEnv);
 	return server.buildCommand(buildRemotePayload(commandLine, cwd, remoteEnv));
