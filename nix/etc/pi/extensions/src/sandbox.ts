@@ -912,12 +912,29 @@ export default function (pi: ExtensionAPI) {
 					ctx.ui.notify("HTTP proxy is not active; check the configuration warning above", "warning");
 					return;
 				}
-				const lines = proxy.getRuleStatuses().map((rule) => {
-					const state = rule.enabled ? `enabled (${rule.enabledBy})` : "disabled";
-					const methodPaths = rule.methodPathPatterns ? ` method_path_regex=${rule.methodPathPatterns.join(",")}` : "";
-					return `${rule.enabled ? "✓" : "✗"} ${rule.name}  ${state}  ${rule.hits} hits\n  host=${rule.hostPattern}${methodPaths}`;
+				const rules = proxy.getRuleStatuses();
+				const theme = ctx.ui.theme;
+				const lines = rules.map((rule) => {
+					const icon = rule.enabled ? theme.fg("success", "✓") : theme.fg("dim", "✗");
+					const name = rule.enabled
+						? theme.fg("accent", theme.bold(rule.name))
+						: theme.fg("dim", rule.name);
+					const state = rule.enabled
+						? theme.fg("success", `enabled · ${rule.enabledBy}`)
+						: theme.fg("dim", "disabled");
+					const hits = rule.hits > 0
+						? theme.fg("accent", `${rule.hits} hits`)
+						: theme.fg("dim", "0 hits");
+					const methodPaths = rule.methodPathPatterns?.map(
+						(pattern) => `\n  ${theme.fg("dim", "match")} ${pattern}`,
+					).join("") ?? "";
+					return `${icon} ${name}  ${state}  ${hits}\n  ${theme.fg("dim", "host ")} ${rule.hostPattern}${methodPaths}`;
 				});
-				ctx.ui.notify(lines.join("\n") || "No proxy rules configured", "info");
+				const enabledCount = rules.filter((rule) => rule.enabled).length;
+				const hitCount = rules.reduce((total, rule) => total + rule.hits, 0);
+				const header = theme.fg("accent", theme.bold("HTTP proxy rules"))
+					+ theme.fg("dim", `  ${enabledCount}/${rules.length} enabled · ${hitCount} hits`);
+				ctx.ui.notify(rules.length > 0 ? `${header}\n\n${lines.join("\n\n")}` : "No proxy rules configured", "info");
 				return;
 			}
 
