@@ -4,8 +4,12 @@
   "type": "module",
   "description": "Local pi agent extensions and their runtime/development dependencies.",
   "dependencies": {
-    "http-mitm-proxy": "^1.1.0",
+    "@peculiar/asn1-schema": "^3.2.0",
+    "@peculiar/x509": "^3.1.0",
+    "asn1js": "^4.1.0",
     "minimatch": "^11.0.22",
+    "read-tls-client-hello": "^2.1.0",
+    "reflect-metadata": "^0.2.2",
     "yaml": "^2.9.1"
   },
   "peerDependencies": {
@@ -17,10 +21,6 @@
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
-    "patch-package": "^8.0.1",
     "typescript": "^5.5.0"
-  },
-  "scripts": {
-    "postinstall": "patch-package"
   }
 }
