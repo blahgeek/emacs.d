@@ -153,9 +153,13 @@ export class SandboxProxyServer {
 
 		const mainServer = this.proxy.httpServer;
 		if (mainServer) {
-			const tlsServers = Object.values(this.proxy.sslServers)
-				.map((entry) => entry.server)
-				.filter((server) => server !== undefined);
+			const tlsServers = new Set(
+				Object.values(this.proxy.sslServers)
+					.map((entry) => entry.server)
+					.filter((server) => server !== undefined),
+			);
+			// forceSNI keeps the shared server separately from sslServers.
+			if (this.proxy.httpsServer) tlsServers.add(this.proxy.httpsServer);
 			const closed = new Promise<void>((resolve) => {
 				mainServer.once("close", () => resolve());
 			});
@@ -176,6 +180,7 @@ export class SandboxProxyServer {
 				port: 0,
 				sslCaDir: this.caDir,
 				keepAlive: true,
+				forceSNI: true,
 			}, (error) => {
 				if (error) reject(error);
 				else resolve();
